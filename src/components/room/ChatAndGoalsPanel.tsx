@@ -103,7 +103,7 @@ export function ChatAndGoalsPanel({
                     className={`max-w-[85%] rounded-[14px] px-3.5 py-2.5 text-sm leading-snug whitespace-pre-wrap break-words ${
                       isMine
                         ? 'bg-[#38BDF8] font-medium text-[#08121F]'
-                        : 'border border-white/10 bg-[#0F1115] text-[#F4F6FB]'
+                        : 'border border-white/10 bg-[#000000] text-[#F4F6FB]'
                     }`}
                   >
                     {msg.content}
@@ -116,7 +116,7 @@ export function ChatAndGoalsPanel({
 
         <form
           onSubmit={handleChatSubmit}
-          className="flex items-center gap-2 border-t border-white/10 bg-[#12161E] p-3"
+          className="flex items-center gap-2 border-t border-white/10 bg-[#070709] p-3"
         >
           <input
             type="text"
@@ -124,7 +124,7 @@ export function ChatAndGoalsPanel({
             onChange={(e) => setDraft(e.target.value)}
             maxLength={1000}
             placeholder="Write a message..."
-            className="sf-focus flex-1 rounded-[10px] border border-white/15 bg-[#0F1115] px-3 py-2 text-sm text-[#F4F6FB] placeholder:text-[#9AA4B2]/60"
+            className="sf-focus flex-1 rounded-[10px] border border-white/15 bg-[#000000] px-3 py-2 text-sm text-[#F4F6FB] placeholder:text-[#9AA4B2]/60"
           />
           <button
             type="submit"
@@ -157,7 +157,7 @@ export function ChatAndGoalsPanel({
           {showGoalForm && (
             <form
               onSubmit={handleGoalSubmit}
-              className="space-y-2.5 rounded-[14px] border border-[#38BDF8]/40 bg-[#0F1115] p-3.5"
+              className="space-y-2.5 rounded-[14px] border border-[#38BDF8]/40 bg-[#000000] p-3.5"
             >
               <input
                 type="text"
@@ -166,7 +166,7 @@ export function ChatAndGoalsPanel({
                 value={goalTitle}
                 onChange={(e) => setGoalTitle(e.target.value)}
                 placeholder="Goal title (e.g. Finish 10 problems)"
-                className="sf-focus w-full rounded-lg border border-white/15 bg-[#161A22] px-3 py-2 text-xs text-[#F4F6FB]"
+                className="sf-focus w-full rounded-lg border border-white/15 bg-[#0A0A0D] px-3 py-2 text-xs text-[#F4F6FB]"
               />
               <div className="grid grid-cols-3 gap-2">
                 <input
@@ -175,12 +175,12 @@ export function ChatAndGoalsPanel({
                   max={500}
                   value={goalTarget}
                   onChange={(e) => setGoalTarget(Number(e.target.value))}
-                  className="sf-focus rounded-lg border border-white/15 bg-[#161A22] px-2.5 py-1.5 text-xs text-[#F4F6FB]"
+                  className="sf-focus rounded-lg border border-white/15 bg-[#0A0A0D] px-2.5 py-1.5 text-xs text-[#F4F6FB]"
                 />
                 <select
                   value={goalUnit}
                   onChange={(e) => setGoalUnit(e.target.value as SharedGoal['unit'])}
-                  className="sf-focus rounded-lg border border-white/15 bg-[#161A22] px-2 py-1.5 text-xs text-[#F4F6FB]"
+                  className="sf-focus rounded-lg border border-white/15 bg-[#0A0A0D] px-2 py-1.5 text-xs text-[#F4F6FB]"
                 >
                   <option value="problems">problems</option>
                   <option value="videos">videos</option>
@@ -191,7 +191,7 @@ export function ChatAndGoalsPanel({
                   type="date"
                   value={goalDue}
                   onChange={(e) => setGoalDue(e.target.value)}
-                  className="sf-focus rounded-lg border border-white/15 bg-[#161A22] px-2 py-1.5 text-xs text-[#F4F6FB]"
+                  className="sf-focus rounded-lg border border-white/15 bg-[#0A0A0D] px-2 py-1.5 text-xs text-[#F4F6FB]"
                 />
               </div>
               <button
@@ -217,7 +217,7 @@ export function ChatAndGoalsPanel({
               return (
                 <div
                   key={goal.id}
-                  className="rounded-[14px] border border-white/10 bg-[#0F1115] p-3.5"
+                  className="rounded-[14px] border border-white/10 bg-[#000000] p-3.5"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>

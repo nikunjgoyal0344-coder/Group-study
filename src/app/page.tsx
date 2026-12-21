@@ -7,6 +7,7 @@ import type {
   StudyForgeModuleTile,
   StudyForgePreset,
 } from '@/components/ui/study-forge-hero'
+import { ScrollProgressBar, ScrollReveal } from '@/components/ui/scroll-effects'
 import { StudyWorkspace } from '@/components/room/StudyWorkspace'
 import type { ModuleId } from '@/lib/types'
 
@@ -168,7 +169,8 @@ export default function HomePage() {
   }, [])
 
   return (
-    <main className="min-h-dvh bg-[#0F1115] text-[#F4F6FB]">
+    <main className="min-h-dvh bg-black text-[#F4F6FB]">
+      <ScrollProgressBar />
       <StudyForgeHero
         brand={{ name: 'StudyForge', href: '#top' }}
         categories={CATEGORIES}
@@ -199,9 +201,11 @@ export default function HomePage() {
         onFocusStateChange={setFocusActive}
       />
 
-      <footer className="border-t border-white/10 px-5 py-6 text-center font-mono text-[11px] text-[#9AA4B2]">
-        StudyForge · Study Together, Stay Ahead
-      </footer>
+      <ScrollReveal delay={0.05}>
+        <footer className="border-t border-white/10 px-5 py-6 text-center font-mono text-[11px] text-[#9AA4B2]">
+          StudyForge · Study Together, Stay Ahead
+        </footer>
+      </ScrollReveal>
     </main>
   )
 }

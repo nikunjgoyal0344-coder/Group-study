@@ -36,10 +36,7 @@ export async function DELETE(
       .maybeSingle()
 
     const isAllowed =
-      membership &&
-      (playlist.added_by === g.guest.userId ||
-        membership.role === 'owner' ||
-        membership.role === 'admin')
+      membership && (membership.role === 'owner' || membership.role === 'admin')
 
     if (!isAllowed) {
       return NextResponse.json({ error: 'Not allowed to remove this playlist.' }, { status: 403 })

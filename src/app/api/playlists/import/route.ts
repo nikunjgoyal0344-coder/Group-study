@@ -36,7 +36,8 @@ export async function POST(request: Request) {
       ? (body as { roomId: string }).roomId
       : ''
 
-  const auth = await requireRoomMember(roomId)
+  // Only the room host (owner or admin) can add or refresh YouTube playlists
+  const auth = await requireRoomMember(roomId, ['owner', 'admin'])
   if (!auth.ok) return auth.response
 
   const parsed = playlistImportSchema.safeParse(body)

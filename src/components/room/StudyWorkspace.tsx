@@ -27,6 +27,7 @@ import type {
   StudyRoomData,
   WhiteboardStroke,
 } from '@/lib/types'
+import { ScrollReveal } from '@/components/ui/scroll-effects'
 import { CreateRoomModal } from './CreateRoomModal'
 import { YouTubeChecklistPanel } from './YouTubeChecklistPanel'
 import { ComparisonPanel } from './ComparisonPanel'
@@ -438,7 +439,8 @@ export function StudyWorkspace({
       id="workspace"
       className="mx-auto w-full max-w-[1600px] space-y-5 px-5 pt-6 pb-20 sm:px-8 lg:px-14"
     >
-      {!room ? (
+      <ScrollReveal>
+        {!room ? (
         <div className="sf-card flex flex-col items-center justify-center px-6 py-16 text-center">
           <div className="grid size-14 place-items-center rounded-2xl bg-[#38BDF8]/15 text-[#38BDF8]">
             <Users className="size-7" />
@@ -507,7 +509,7 @@ export function StudyWorkspace({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <div className="flex items-center gap-2 rounded-[12px] border border-white/10 bg-[#0F1115] px-3.5 py-2">
+              <div className="flex items-center gap-2 rounded-[12px] border border-white/10 bg-[#000000] px-3.5 py-2">
                 <Flame className="size-4 text-[#38BDF8]" />
                 <div>
                   <span className="block font-mono text-xs font-bold text-[#F4F6FB]">
@@ -592,7 +594,7 @@ export function StudyWorkspace({
               {me.badges.map((b) => (
                 <span
                   key={b}
-                  className="rounded-full border border-white/10 bg-[#161A22] px-3 py-1 text-xs font-medium text-[#F4F6FB]"
+                  className="rounded-full border border-white/10 bg-[#0A0A0D] px-3 py-1 text-xs font-medium text-[#F4F6FB]"
                 >
                   {b}
                 </span>
@@ -600,7 +602,7 @@ export function StudyWorkspace({
             </div>
           )}
 
-          <div className="flex items-center gap-1.5 overflow-x-auto rounded-[16px] border border-white/10 bg-[#161A22] p-1.5 [scrollbar-width:none]">
+          <div className="flex items-center gap-1.5 overflow-x-auto rounded-[16px] border border-white/10 bg-[#0A0A0D] p-1.5 [scrollbar-width:none]">
             {TABS.map(({ id, label, icon: Icon }) => {
               const isActive = tab === id
               return (
@@ -625,6 +627,7 @@ export function StudyWorkspace({
           {tab === 'checklist' && (
             <YouTubeChecklistPanel
               roomId={room.id}
+              isHost={me?.role === 'owner' || me?.role === 'admin'}
               playlists={room.playlists}
               members={room.members}
               currentUserId={room.currentUserId}
@@ -668,6 +671,7 @@ export function StudyWorkspace({
           )}
         </>
       )}
+      </ScrollReveal>
 
       <CreateRoomModal
         key={showCreateModal ? initialModules.join(',') : 'closed'}
@@ -720,7 +724,7 @@ export function StudyWorkspace({
                   value={joinName}
                   onChange={(e) => setJoinName(e.target.value)}
                   placeholder="e.g. Rohan"
-                  className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#0F1115] px-3.5 py-2.5 text-sm text-[#F4F6FB]"
+                  className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#000000] px-3.5 py-2.5 text-sm text-[#F4F6FB]"
                 />
               </div>
               <div>
@@ -734,7 +738,7 @@ export function StudyWorkspace({
                   value={joinInput}
                   onChange={(e) => setJoinInput(e.target.value)}
                   placeholder="Paste invite link or 8-letter code"
-                  className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#0F1115] px-3.5 py-2.5 font-mono text-sm text-[#F4F6FB]"
+                  className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#000000] px-3.5 py-2.5 font-mono text-sm text-[#F4F6FB]"
                 />
               </div>
               <button

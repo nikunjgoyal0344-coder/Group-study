@@ -8,6 +8,7 @@ import type { StudyMember, StudyPlaylist } from '@/lib/types'
 
 interface Props {
   roomId: string
+  isHost: boolean
   playlists: StudyPlaylist[]
   members: StudyMember[]
   currentUserId: string
@@ -19,6 +20,7 @@ interface Props {
 
 export function YouTubeChecklistPanel({
   roomId,
+  isHost,
   playlists,
   members,
   currentUserId,
@@ -93,37 +95,45 @@ export function YouTubeChecklistPanel({
           <PlaySquare className="size-5 text-[#38BDF8]" />
           YouTube Playlist Checklist
         </h3>
-        <p className="mt-0.5 text-xs text-[#9AA4B2]">
-          Paste a YouTube playlist URL or ID to add every lecture as a shared checklist.
-        </p>
+        {isHost ? (
+          <>
+            <p className="mt-0.5 text-xs text-[#9AA4B2]">
+              As the room host, paste a YouTube playlist URL or ID. Every friend checks off their own lecture progress individually.
+            </p>
 
-        <form onSubmit={handleImport} className="mt-4 flex flex-col gap-2.5 sm:flex-row">
-          <input
-            type="text"
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            maxLength={300}
-            placeholder="https://www.youtube.com/playlist?list=PL..."
-            className="sf-focus flex-1 rounded-[12px] border border-white/15 bg-[#0F1115] px-3.5 py-2.5 text-sm text-[#F4F6FB] placeholder:text-[#9AA4B2]/60"
-          />
-          <button
-            type="submit"
-            disabled={loading || !urlInput.trim()}
-            className="sf-focus inline-flex h-[42px] shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[12px] bg-[#38BDF8] px-5 text-sm font-bold text-[#08121F] transition-colors hover:bg-[#0EA5E9] disabled:opacity-45"
-          >
-            {loading ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-            Import playlist
-          </button>
-        </form>
+            <form onSubmit={handleImport} className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+              <input
+                type="text"
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                maxLength={300}
+                placeholder="https://www.youtube.com/playlist?list=PL..."
+                className="sf-focus flex-1 rounded-[12px] border border-white/15 bg-black px-3.5 py-2.5 text-sm text-[#F4F6FB] placeholder:text-[#9AA4B2]/60"
+              />
+              <button
+                type="submit"
+                disabled={loading || !urlInput.trim()}
+                className="sf-focus inline-flex h-[42px] shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[12px] bg-[#38BDF8] px-5 text-sm font-bold text-[#08121F] transition-colors hover:bg-[#0EA5E9] disabled:opacity-45"
+              >
+                {loading ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                Import playlist
+              </button>
+            </form>
 
-        {error && (
-          <p className="mt-2.5 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-            {error}
-          </p>
-        )}
-        {notice && (
-          <p className="mt-2.5 rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-3 py-2 text-xs text-[#BAE6FD]">
-            {notice}
+            {error && (
+              <p className="mt-2.5 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                {error}
+              </p>
+            )}
+            {notice && (
+              <p className="mt-2.5 rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-3 py-2 text-xs text-[#BAE6FD]">
+                {notice}
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="mt-1 text-xs text-[#9AA4B2]">
+            Only the room host can add YouTube playlists. Check off lectures below to update your own progress.
           </p>
         )}
       </div>
@@ -133,7 +143,9 @@ export function YouTubeChecklistPanel({
           <ListChecks className="size-8 text-[#38BDF8]/70" />
           <h4 className="mt-3 text-sm font-bold text-[#F4F6FB]">No playlists yet</h4>
           <p className="mt-1 max-w-sm text-xs text-[#9AA4B2]">
-            Paste your first YouTube playlist link above to track lectures together with your friends.
+            {isHost
+              ? 'Paste your first YouTube playlist link above to track lectures together with your friends.'
+              : 'Waiting for the room host to add a YouTube playlist.'}
           </p>
         </div>
       ) : (
@@ -149,7 +161,7 @@ export function YouTubeChecklistPanel({
                     'sf-focus cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors',
                     pl.id === activePlaylist?.id
                       ? 'border-[#38BDF8] bg-[#38BDF8] text-[#08121F]'
-                      : 'border-white/15 bg-[#161A22] text-[#F4F6FB] hover:border-white/30'
+                      : 'border-white/15 bg-[#0A0A0D] text-[#F4F6FB] hover:border-white/30'
                   )}
                 >
                   {pl.title} ({pl.items.length})
@@ -179,14 +191,16 @@ export function YouTubeChecklistPanel({
                       Your progress
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onRemovePlaylist(activePlaylist.id)}
-                    aria-label="Remove playlist"
-                    className="sf-focus grid size-9 cursor-pointer place-items-center rounded-lg border border-white/10 text-[#9AA4B2] hover:border-red-500/40 hover:text-red-400"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
+                  {isHost && (
+                    <button
+                      type="button"
+                      onClick={() => onRemovePlaylist(activePlaylist.id)}
+                      aria-label="Remove playlist"
+                      className="sf-focus grid size-9 cursor-pointer place-items-center rounded-lg border border-white/10 text-[#9AA4B2] hover:border-red-500/40 hover:text-red-400"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -199,7 +213,7 @@ export function YouTubeChecklistPanel({
                   return (
                     <div
                       key={mem.id}
-                      className="rounded-[12px] border border-white/8 bg-[#0F1115] px-3 py-2.5"
+                      className="rounded-[12px] border border-white/8 bg-[#000000] px-3 py-2.5"
                     >
                       <div className="flex items-center justify-between text-xs">
                         <span className="truncate font-semibold text-[#F4F6FB]">
@@ -282,7 +296,7 @@ export function YouTubeChecklistPanel({
                             <span
                               key={uid}
                               title={`${mem.displayName} completed`}
-                              className="grid size-6 place-items-center rounded-full border-2 border-[#161A22] text-[9px] font-bold text-[#08121F]"
+                              className="grid size-6 place-items-center rounded-full border-2 border-[#0A0A0D] text-[9px] font-bold text-[#08121F]"
                               style={{ backgroundColor: mem.avatarColor }}
                             >
                               {mem.initials}

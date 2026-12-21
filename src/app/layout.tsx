@@ -36,7 +36,7 @@ export default async function RootLayout({
       lang="en"
       className={`${archivo.variable} ${geistMono.variable}`}
     >
-      <body className="min-h-dvh bg-[#0F1115] font-sans text-[#F4F6FB] antialiased">
+      <body className="min-h-dvh bg-black font-sans text-[#F4F6FB] antialiased">
         {children}
       </body>
     </html>

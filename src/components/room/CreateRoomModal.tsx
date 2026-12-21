@@ -161,7 +161,7 @@ export function CreateRoomModal({
               <strong className="text-[#F4F6FB]">{created.name}</strong> is ready. Share the link or room code with your friends — no sign-in needed.
             </p>
             <div className="space-y-2.5">
-              <div className="flex items-center gap-2 rounded-[12px] border border-[#38BDF8]/35 bg-[#0F1115] p-3">
+              <div className="flex items-center gap-2 rounded-[12px] border border-[#38BDF8]/35 bg-[#000000] p-3">
                 <Link2 className="size-4 shrink-0 text-[#38BDF8]" />
                 <span className="min-w-0 flex-1 truncate font-mono text-xs text-[#F4F6FB]">
                   {inviteLink}
@@ -175,7 +175,7 @@ export function CreateRoomModal({
                   {copiedLink ? 'Copied' : 'Copy link'}
                 </button>
               </div>
-              <div className="flex items-center justify-between rounded-[12px] border border-white/12 bg-[#0F1115] px-3.5 py-2.5">
+              <div className="flex items-center justify-between rounded-[12px] border border-white/12 bg-[#000000] px-3.5 py-2.5">
                 <div>
                   <span className="block font-mono text-[10px] tracking-wider text-[#9AA4B2] uppercase">
                     Room Code
@@ -216,7 +216,7 @@ export function CreateRoomModal({
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="e.g. Nikunj"
-                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#0F1115] px-3.5 py-2.5 text-sm text-[#F4F6FB]"
+                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#000000] px-3.5 py-2.5 text-sm text-[#F4F6FB]"
               />
             </div>
 
@@ -232,7 +232,7 @@ export function CreateRoomModal({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Sem-5 DSA Squad"
-                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#0F1115] px-3.5 py-2.5 text-sm text-[#F4F6FB]"
+                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#000000] px-3.5 py-2.5 text-sm text-[#F4F6FB]"
               />
             </div>
 
@@ -246,7 +246,7 @@ export function CreateRoomModal({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="What are you studying together?"
-                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#0F1115] px-3.5 py-2.5 text-sm text-[#F4F6FB]"
+                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#000000] px-3.5 py-2.5 text-sm text-[#F4F6FB]"
               />
             </div>
 
@@ -265,7 +265,7 @@ export function CreateRoomModal({
                       className={`sf-focus cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
                         active
                           ? 'border-[#38BDF8] bg-[#38BDF8]/20 text-[#BAE6FD]'
-                          : 'border-white/12 bg-[#0F1115] text-[#9AA4B2]'
+                          : 'border-white/12 bg-[#000000] text-[#9AA4B2]'
                       }`}
                     >
                       {MODULE_LABELS[id]}
@@ -282,7 +282,7 @@ export function CreateRoomModal({
               <select
                 value={expiryHours}
                 onChange={(e) => setExpiryHours(Number(e.target.value))}
-                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#0F1115] px-3 py-2 text-sm text-[#F4F6FB]"
+                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#000000] px-3 py-2 text-sm text-[#F4F6FB]"
               >
                 <option value={24}>24 hours</option>
                 <option value={168}>7 days</option>

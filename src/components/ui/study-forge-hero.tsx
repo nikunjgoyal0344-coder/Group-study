@@ -152,8 +152,8 @@ export interface StudyForgeProps {
 const EASE_OUT = [0.22, 1, 0.36, 1] as const
 
 const DEFAULT_THEME: StudyForgeTheme = {
-  page: '#0F1115',
-  card: '#161A22',
+  page: '#000000',
+  card: '#0A0A0D',
   ink: '#F4F6FB',
   grey: '#9AA4B2',
   accent: '#38BDF8',
@@ -163,7 +163,7 @@ const DEFAULT_THEME: StudyForgeTheme = {
 }
 
 const DEFAULT_SHADER = {
-  base: [0.059, 0.067, 0.082] as [number, number, number],
+  base: [0.0, 0.0, 0.0] as [number, number, number],
   light: [0.42, 0.72, 1.0] as [number, number, number],
   intensity: 0.18,
   dust: 0.45,
@@ -899,7 +899,7 @@ const Navbar = () => {
       className={cn(
         'sticky top-0 z-40 border-b transition-colors duration-300',
         scrolled || menuOpen
-          ? 'border-white/10 bg-[#0F1115]/85 backdrop-blur-md'
+          ? 'border-white/10 bg-[#000000]/85 backdrop-blur-md'
           : 'border-transparent bg-transparent'
       )}
     >
@@ -930,7 +930,7 @@ const Navbar = () => {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -4, scale: 0.98 }}
                   transition={{ duration: 0.2, ease: EASE_OUT }}
-                  className="absolute top-full left-1/2 z-50 mt-2.5 w-[320px] -translate-x-1/2 rounded-[18px] border border-white/12 bg-[#141820]/95 p-2 shadow-2xl backdrop-blur-lg"
+                  className="absolute top-full left-1/2 z-50 mt-2.5 w-[320px] -translate-x-1/2 rounded-[18px] border border-white/12 bg-[#0A0A0D]/95 p-2 shadow-2xl backdrop-blur-lg"
                 >
                   <ul className="grid gap-0.5">
                     {categoryOrder.map((id) => {
@@ -990,7 +990,7 @@ const Navbar = () => {
               transition={{ duration: reduceMotion ? 0 : 0.28, ease: EASE_OUT }}
               className={cn(
                 'flex h-9 items-center overflow-hidden rounded-[10px] border transition-colors',
-                searchOpen ? 'border-white/15 bg-[#161A22]' : 'border-transparent'
+                searchOpen ? 'border-white/15 bg-[#0A0A0D]' : 'border-transparent'
               )}
             >
               <button
@@ -1064,7 +1064,7 @@ const Navbar = () => {
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.25, ease: EASE_OUT }}
-            className="overflow-hidden border-t border-white/10 bg-[#0F1115] lg:hidden"
+            className="overflow-hidden border-t border-white/10 bg-[#000000] lg:hidden"
           >
             <div className="flex flex-col gap-2 px-5 py-4">
               <button
@@ -1307,8 +1307,8 @@ const StudyWorkbench = ({
                 className={cn(
                   'sf-focus group relative flex cursor-pointer flex-col items-start rounded-[14px] border p-3.5 text-left transition-colors',
                   inKit
-                    ? 'border-[#38BDF8]/60 bg-[#1B2230] shadow-[0_14px_28px_-12px_rgba(0,0,0,0.85)]'
-                    : 'border-white/10 bg-[#12161E]/85 hover:border-white/25 hover:bg-[#181D27]'
+                    ? 'border-[#38BDF8]/60 bg-[#0C141E] shadow-[0_14px_28px_-12px_rgba(0,0,0,0.85)]'
+                    : 'border-white/10 bg-[#070709]/85 hover:border-white/25 hover:bg-[#111116]'
                 )}
               >
                 <div className="flex w-full items-center justify-between gap-2">
@@ -1649,7 +1649,7 @@ const SCOPED_CSS = `
 .sf-light-canvas { opacity: 0; transition: opacity 1.1s ease; }
 .sf-light-canvas[data-ready='true'] { opacity: 1; }
 .sf-mat { background: var(--fg-card); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 36px 72px -38px rgba(0,0,0,0.92); }
-.sf-board { background: #10141C; }
+.sf-board { background: #050507; }
 .sf-grid-bg {
   background-image:
     linear-gradient(rgba(148,163,184,0.05) 1px, transparent 1px),

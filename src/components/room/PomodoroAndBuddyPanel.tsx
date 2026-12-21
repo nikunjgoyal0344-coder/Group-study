@@ -174,7 +174,7 @@ export function PomodoroAndBuddyPanel({
                 className={`sf-focus cursor-pointer rounded-[10px] border py-1.5 text-xs font-semibold transition-colors ${
                   session.mode === k
                     ? 'border-[#38BDF8] bg-[#38BDF8] text-[#08121F]'
-                    : 'border-white/15 bg-[#0F1115] text-[#F4F6FB]'
+                    : 'border-white/15 bg-[#000000] text-[#F4F6FB]'
                 }`}
               >
                 {MODES[k].label}
@@ -214,7 +214,7 @@ export function PomodoroAndBuddyPanel({
           </div>
         </div>
 
-        <div className="mt-6 rounded-[12px] border border-white/10 bg-[#0F1115] p-3">
+        <div className="mt-6 rounded-[12px] border border-white/10 bg-[#000000] p-3">
           <p className="flex items-center gap-1.5 font-mono text-[10px] tracking-wider text-[#9AA4B2] uppercase">
             <Users className="size-3.5 text-[#38BDF8]" />
             Focusing now ({focusingNow.length})
@@ -262,7 +262,7 @@ export function PomodoroAndBuddyPanel({
               className={`sf-focus cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold capitalize ${
                 aiMode === m
                   ? 'border-[#38BDF8] bg-[#38BDF8] text-[#08121F]'
-                  : 'border-white/15 bg-[#0F1115] text-[#9AA4B2] hover:text-white'
+                  : 'border-white/15 bg-[#000000] text-[#9AA4B2] hover:text-white'
               }`}
             >
               {m}
@@ -277,7 +277,7 @@ export function PomodoroAndBuddyPanel({
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder="Ask a question about a lecture or coding problem..."
-            className="sf-focus w-full resize-none rounded-[12px] border border-white/15 bg-[#0F1115] p-3 text-sm text-[#F4F6FB] placeholder:text-[#9AA4B2]/60"
+            className="sf-focus w-full resize-none rounded-[12px] border border-white/15 bg-[#000000] p-3 text-sm text-[#F4F6FB] placeholder:text-[#9AA4B2]/60"
           />
           <button
             type="submit"
@@ -295,7 +295,7 @@ export function PomodoroAndBuddyPanel({
           </p>
         )}
 
-        <div className="mt-4 flex-1 rounded-[12px] border border-white/10 bg-[#0F1115] p-4">
+        <div className="mt-4 flex-1 rounded-[12px] border border-white/10 bg-[#000000] p-4">
           {aiAnswer ? (
             <pre className="font-sans text-sm leading-relaxed whitespace-pre-wrap text-[#F4F6FB]">
               {aiAnswer}

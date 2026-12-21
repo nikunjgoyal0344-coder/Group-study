@@ -26,7 +26,7 @@ export function WhiteboardPanel({ strokes, onStrokesChange }: Props) {
     if (!ctx) return
 
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.fillStyle = '#0F1115'
+    ctx.fillStyle = '#000000'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
 
     ctx.fillStyle = 'rgba(148,163,184,0.12)'
@@ -39,7 +39,7 @@ export function WhiteboardPanel({ strokes, onStrokesChange }: Props) {
     const drawStroke = (s: WhiteboardStroke) => {
       if (s.points.length === 0) return
       ctx.save()
-      ctx.strokeStyle = s.tool === 'eraser' ? '#0F1115' : s.color
+      ctx.strokeStyle = s.tool === 'eraser' ? '#000000' : s.color
       ctx.lineWidth = s.tool === 'eraser' ? s.size * 5 : s.size
       ctx.lineCap = 'round'
       ctx.lineJoin = 'round'
@@ -144,7 +144,7 @@ export function WhiteboardPanel({ strokes, onStrokesChange }: Props) {
               className={`sf-focus inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                 tool === id
                   ? 'border-[#38BDF8] bg-[#38BDF8] text-[#08121F]'
-                  : 'border-white/15 bg-[#0F1115] text-[#F4F6FB] hover:border-white/30'
+                  : 'border-white/15 bg-[#000000] text-[#F4F6FB] hover:border-white/30'
               }`}
             >
               <Icon className="size-3.5" />
@@ -204,7 +204,7 @@ export function WhiteboardPanel({ strokes, onStrokesChange }: Props) {
         </div>
       </div>
 
-      <div className="bg-[#0F1115] p-2">
+      <div className="bg-[#000000] p-2">
         <canvas
           ref={canvasRef}
           width={1120}

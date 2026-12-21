@@ -4,9 +4,9 @@
   --font-sans: var(--font-archivo), "Archivo", ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), "Geist Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-sf-page: #0f1115;
-  --color-sf-card: #161a22;
-  --color-sf-elevated: #1e2430;
+  --color-sf-page: #000000;
+  --color-sf-card: #0a0a0d;
+  --color-sf-elevated: #141418;
   --color-sf-ink: #f4f6fb;
   --color-sf-grey: #9aa4b2;
   --color-sf-accent: #38bdf8;
@@ -22,7 +22,7 @@
 
 html,
 body {
-  background-color: #0f1115;
+  background-color: #000000;
   color: #f4f6fb;
   font-family: var(--font-archivo), "Archivo", ui-sans-serif, system-ui, sans-serif;
   overflow-x: clip;
@@ -40,7 +40,7 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #0f1115;
+  background: #000000;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -53,8 +53,8 @@ body {
 }
 
 .sf-card {
-  background: #161a22;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0a0a0d;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 18px;
 }
 

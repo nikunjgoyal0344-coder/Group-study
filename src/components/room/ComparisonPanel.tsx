@@ -157,7 +157,7 @@ export function ComparisonPanel({
               <select
                 value={leftId}
                 onChange={(e) => setLeftId(e.target.value)}
-                className="sf-focus rounded-[10px] border border-white/15 bg-[#0F1115] px-3 py-1.5 text-xs font-semibold text-[#F4F6FB]"
+                className="sf-focus rounded-[10px] border border-white/15 bg-[#000000] px-3 py-1.5 text-xs font-semibold text-[#F4F6FB]"
               >
                 {members.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -169,7 +169,7 @@ export function ComparisonPanel({
               <select
                 value={rightId}
                 onChange={(e) => setRightId(e.target.value)}
-                className="sf-focus rounded-[10px] border border-white/15 bg-[#0F1115] px-3 py-1.5 text-xs font-semibold text-[#F4F6FB]"
+                className="sf-focus rounded-[10px] border border-white/15 bg-[#000000] px-3 py-1.5 text-xs font-semibold text-[#F4F6FB]"
               >
                 {members.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -264,7 +264,7 @@ export function ComparisonPanel({
                 <YAxis stroke="#9AA4B2" fontSize={12} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#161A22',
+                    backgroundColor: '#0A0A0D',
                     border: '1px solid rgba(255,255,255,0.12)',
                     borderRadius: 12,
                     color: '#F4F6FB',
@@ -303,7 +303,7 @@ export function ComparisonPanel({
                     className={`sf-focus cursor-pointer rounded-[10px] border py-2 text-xs font-bold capitalize transition-colors ${
                       platform === plat
                         ? 'border-[#38BDF8] bg-[#38BDF8] text-[#08121F]'
-                        : 'border-white/15 bg-[#0F1115] text-[#F4F6FB]'
+                        : 'border-white/15 bg-[#000000] text-[#F4F6FB]'
                     }`}
                   >
                     {plat}
@@ -316,7 +316,7 @@ export function ComparisonPanel({
                 onChange={(e) => setHandle(e.target.value)}
                 maxLength={39}
                 placeholder={`Your ${platform} username`}
-                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#0F1115] px-3 py-2 font-mono text-xs text-[#F4F6FB]"
+                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#000000] px-3 py-2 font-mono text-xs text-[#F4F6FB]"
               />
               <button
                 type="submit"
@@ -353,7 +353,7 @@ export function ComparisonPanel({
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-white/10 bg-[#0F1115] font-mono text-[10px] tracking-wider text-[#9AA4B2] uppercase">
+            <thead className="border-b border-white/10 bg-[#000000] font-mono text-[10px] tracking-wider text-[#9AA4B2] uppercase">
               <tr>
                 <th className="px-5 py-3">#</th>
                 <th className="px-4 py-3">Member</th>

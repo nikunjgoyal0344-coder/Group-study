@@ -29,15 +29,14 @@ export default async function RootLayout({
   children: React.ReactNode
 }>) {
   // Reading x-nonce forces dynamic SSR so Next.js attaches the CSP nonce to hydration scripts
-  const nonce = (await headers()).get('x-nonce') ?? undefined
+  await headers()
 
   return (
     <html
       lang="en"
-      data-csp-nonce={nonce ? 'active' : 'off'}
       className={`${archivo.variable} ${geistMono.variable}`}
     >
-      <body className="min-h-dvh bg-[#141414] font-sans text-[#F5F3EF] antialiased">
+      <body className="min-h-dvh bg-[#0F1115] font-sans text-[#F4F6FB] antialiased">
         {children}
       </body>
     </html>

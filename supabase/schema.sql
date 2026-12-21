@@ -9,7 +9,7 @@ create extension if not exists "pgcrypto";
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   display_name text not null check (char_length(display_name) between 2 and 50),
-  avatar_color text not null default '#FF814D' check (avatar_color ~ '^#[0-9a-fA-F]{6}$'),
+  avatar_color text not null default '#38BDF8' check (avatar_color ~ '^#[0-9a-fA-F]{6}$'),
   timezone text not null default 'Asia/Kolkata',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -113,8 +113,10 @@ create table if not exists public.playlist_items (
   position int not null check (position >= 0),
   title text not null check (char_length(title) between 1 and 240),
   duration_sec int not null default 0 check (duration_sec >= 0),
-  thumbnail_url text not null default ''
+  thumbnail_url text not null default '',
+  unique (playlist_id, youtube_video_id)
 );
+create unique index if not exists playlist_items_unique_vid_idx on public.playlist_items (playlist_id, youtube_video_id);
 create index if not exists playlist_items_order_idx on public.playlist_items (playlist_id, position);
 
 create table if not exists public.video_progress (
@@ -227,6 +229,7 @@ alter table public.badges enable row level security;
 alter table public.audit_logs enable row level security;
 
 -- Profiles: read self or fellow room members; update only self
+drop policy if exists "profiles_select_self_or_peer" on public.profiles;
 create policy "profiles_select_self_or_peer" on public.profiles
   for select using (
     id = auth.uid()
@@ -236,18 +239,24 @@ create policy "profiles_select_self_or_peer" on public.profiles
       where rm1.user_id = auth.uid() and rm2.user_id = profiles.id
     )
   );
+drop policy if exists "profiles_upsert_self" on public.profiles;
 create policy "profiles_upsert_self" on public.profiles
   for insert with check (id = auth.uid());
+drop policy if exists "profiles_update_self" on public.profiles;
 create policy "profiles_update_self" on public.profiles
   for update using (id = auth.uid()) with check (id = auth.uid());
 
 -- Rooms: only members can view; only admins/owners can update/delete
+drop policy if exists "rooms_select_member" on public.rooms;
 create policy "rooms_select_member" on public.rooms
   for select using (public.is_room_member(id));
+drop policy if exists "rooms_insert_authenticated" on public.rooms;
 create policy "rooms_insert_authenticated" on public.rooms
   for insert with check (created_by = auth.uid());
+drop policy if exists "rooms_update_admin" on public.rooms;
 create policy "rooms_update_admin" on public.rooms
-  for update using (public.is_room_admin(id));
+  for update using (public.is_room_admin(id)) with check (public.is_room_admin(id));
+drop policy if exists "rooms_delete_owner" on public.rooms;
 create policy "rooms_delete_owner" on public.rooms
   for delete using (
     exists (
@@ -257,38 +266,67 @@ create policy "rooms_delete_owner" on public.rooms
   );
 
 -- Room members
+drop policy if exists "members_select_same_room" on public.room_members;
 create policy "members_select_same_room" on public.room_members
   for select using (public.is_room_member(room_id));
+drop policy if exists "members_delete_self_or_admin" on public.room_members;
 create policy "members_delete_self_or_admin" on public.room_members
   for delete using (user_id = auth.uid() or public.is_room_admin(room_id));
 
 -- Messages: room members read/post as themselves only
+drop policy if exists "messages_select_member" on public.messages;
 create policy "messages_select_member" on public.messages
   for select using (public.is_room_member(room_id));
+drop policy if exists "messages_insert_member" on public.messages;
 create policy "messages_insert_member" on public.messages
-  for insert with check (public.is_room_member(room_id) and user_id = auth.uid());
+  for insert with check (
+    public.is_room_member(room_id)
+    and user_id = auth.uid()
+    and kind in ('chat', 'milestone')
+  );
 
--- Goals & progress
+-- Goals & progress (strictly scoped to rooms the caller belongs to)
+drop policy if exists "goals_select_member" on public.goals;
 create policy "goals_select_member" on public.goals
   for select using (public.is_room_member(room_id));
+drop policy if exists "goals_insert_member" on public.goals;
 create policy "goals_insert_member" on public.goals
   for insert with check (public.is_room_member(room_id) and created_by = auth.uid());
+drop policy if exists "goals_delete_creator_or_admin" on public.goals;
+create policy "goals_delete_creator_or_admin" on public.goals
+  for delete using (created_by = auth.uid() or public.is_room_admin(room_id));
+drop policy if exists "goal_progress_select_member" on public.goal_progress;
 create policy "goal_progress_select_member" on public.goal_progress
   for select using (
     exists (select 1 from public.goals g where g.id = goal_id and public.is_room_member(g.room_id))
   );
+drop policy if exists "goal_progress_upsert_self" on public.goal_progress;
 create policy "goal_progress_upsert_self" on public.goal_progress
-  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+  for all using (
+    user_id = auth.uid()
+    and exists (select 1 from public.goals g where g.id = goal_id and public.is_room_member(g.room_id))
+  )
+  with check (
+    user_id = auth.uid()
+    and exists (select 1 from public.goals g where g.id = goal_id and public.is_room_member(g.room_id))
+  );
 
--- Playlists & video checklists
+-- Playlists & video checklists (strictly scoped to rooms the caller belongs to)
+drop policy if exists "playlists_select_member" on public.playlists;
 create policy "playlists_select_member" on public.playlists
   for select using (public.is_room_member(room_id));
+drop policy if exists "playlists_insert_member" on public.playlists;
 create policy "playlists_insert_member" on public.playlists
   for insert with check (public.is_room_member(room_id) and added_by = auth.uid());
+drop policy if exists "playlists_delete_creator_or_admin" on public.playlists;
+create policy "playlists_delete_creator_or_admin" on public.playlists
+  for delete using (added_by = auth.uid() or public.is_room_admin(room_id));
+drop policy if exists "playlist_items_select_member" on public.playlist_items;
 create policy "playlist_items_select_member" on public.playlist_items
   for select using (
     exists (select 1 from public.playlists p where p.id = playlist_id and public.is_room_member(p.room_id))
   );
+drop policy if exists "video_progress_select_member" on public.video_progress;
 create policy "video_progress_select_member" on public.video_progress
   for select using (
     exists (
@@ -297,10 +335,27 @@ create policy "video_progress_select_member" on public.video_progress
       where pi.id = playlist_item_id and public.is_room_member(p.room_id)
     )
   );
+drop policy if exists "video_progress_write_self" on public.video_progress;
 create policy "video_progress_write_self" on public.video_progress
-  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+  for all using (
+    user_id = auth.uid()
+    and exists (
+      select 1 from public.playlist_items pi
+      join public.playlists p on p.id = pi.playlist_id
+      where pi.id = playlist_item_id and public.is_room_member(p.room_id)
+    )
+  )
+  with check (
+    user_id = auth.uid()
+    and exists (
+      select 1 from public.playlist_items pi
+      join public.playlists p on p.id = pi.playlist_id
+      where pi.id = playlist_item_id and public.is_room_member(p.room_id)
+    )
+  );
 
 -- External profiles & coding stats
+drop policy if exists "ext_profiles_select_peer" on public.external_profiles;
 create policy "ext_profiles_select_peer" on public.external_profiles
   for select using (
     user_id = auth.uid()
@@ -310,9 +365,11 @@ create policy "ext_profiles_select_peer" on public.external_profiles
       where rm1.user_id = auth.uid() and rm2.user_id = external_profiles.user_id
     )
   );
+drop policy if exists "ext_profiles_write_self" on public.external_profiles;
 create policy "ext_profiles_write_self" on public.external_profiles
   for all using (user_id = auth.uid()) with check (user_id = auth.uid());
 
+drop policy if exists "coding_stats_select_peer" on public.coding_stats_snapshots;
 create policy "coding_stats_select_peer" on public.coding_stats_snapshots
   for select using (
     user_id = auth.uid()
@@ -324,31 +381,43 @@ create policy "coding_stats_select_peer" on public.coding_stats_snapshots
   );
 
 -- Focus sessions & whiteboards
+drop policy if exists "focus_select_member" on public.focus_sessions;
 create policy "focus_select_member" on public.focus_sessions
   for select using (public.is_room_member(room_id));
+drop policy if exists "focus_write_member" on public.focus_sessions;
 create policy "focus_write_member" on public.focus_sessions
   for all using (public.is_room_member(room_id)) with check (public.is_room_member(room_id));
 
+drop policy if exists "whiteboards_select_member" on public.whiteboards;
 create policy "whiteboards_select_member" on public.whiteboards
   for select using (public.is_room_member(room_id));
+drop policy if exists "whiteboards_write_member" on public.whiteboards;
 create policy "whiteboards_write_member" on public.whiteboards
   for all using (public.is_room_member(room_id)) with check (public.is_room_member(room_id));
 
 -- AI usage logs: user sees own quota only; server writes via service role
+drop policy if exists "ai_usage_select_self" on public.ai_usage_logs;
 create policy "ai_usage_select_self" on public.ai_usage_logs
   for select using (user_id = auth.uid());
 
 -- Streaks & badges: readable inside room
+drop policy if exists "streaks_select_member" on public.streaks;
 create policy "streaks_select_member" on public.streaks
   for select using (public.is_room_member(room_id));
+drop policy if exists "badges_select_member" on public.badges;
 create policy "badges_select_member" on public.badges
   for select using (public.is_room_member(room_id));
 
 -- Audit logs: append-only (admins can view; nobody can update or delete)
+drop policy if exists "audit_select_admin" on public.audit_logs;
 create policy "audit_select_admin" on public.audit_logs
   for select using (room_id is not null and public.is_room_admin(room_id));
+drop policy if exists "audit_insert_self" on public.audit_logs;
 create policy "audit_insert_self" on public.audit_logs
-  for insert with check (actor_id = auth.uid());
+  for insert with check (
+    actor_id = auth.uid()
+    and (room_id is null or public.is_room_member(room_id))
+  );
 
 -- =====================================================================
 -- Explicit Least-Privilege Grants (for "Grant API access" left unchecked)
@@ -364,9 +433,9 @@ grant select, insert, update on public.profiles to authenticated;
 grant select, insert, update, delete on public.rooms to authenticated;
 grant select, delete on public.room_members to authenticated;
 grant select, insert on public.messages to authenticated;
-grant select, insert on public.goals to authenticated;
+grant select, insert, delete on public.goals to authenticated;
 grant select, insert, update, delete on public.goal_progress to authenticated;
-grant select, insert on public.playlists to authenticated;
+grant select, insert, delete on public.playlists to authenticated;
 grant select on public.playlist_items to authenticated;
 grant select, insert, update, delete on public.video_progress to authenticated;
 grant select, insert, update, delete on public.external_profiles to authenticated;
@@ -415,7 +484,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['messages', 'focus_sessions', 'video_progress', 'whiteboards'] loop
+  foreach t in array array['messages', 'focus_sessions', 'video_progress', 'goal_progress', 'whiteboards'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception

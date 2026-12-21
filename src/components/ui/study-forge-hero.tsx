@@ -1,16 +1,5 @@
 'use client'
 
-/**
- * StudyForge Hero — adapted from Forge hardware-shop hero for the collaborative study group platform.
- *
- * Security hardening vs original:
- * - Zero dangerouslySetInnerHTML (splash skip handled via pure CSS media queries)
- * - Zero dynamic <style>{themeCss}</style> concatenation (sanitized React CSSProperties)
- * - All links validated via sanitizeHref() (blocks javascript:/data: URIs)
- * - All search input validated client-side (no open form action)
- * - Zero embedded 90KB hardware photos — crisp interactive study-module tiles on the cutting-mat workbench
- */
-
 import {
   createContext,
   memo,
@@ -42,7 +31,6 @@ import {
 } from 'motion/react'
 import {
   ArrowRight,
-  BadgeCheck,
   BarChart3,
   BookOpen,
   Check,
@@ -60,10 +48,10 @@ import {
   Plus,
   RotateCcw,
   Search,
-  ShieldCheck,
   Sparkles,
   Target,
   Timer,
+  User,
   Users,
   X,
 } from 'lucide-react'
@@ -122,7 +110,6 @@ export interface StudyForgeModuleTile {
   name: string
   category: string
   stat: string
-  accent: string
   description: string
   icon: StudyForgeIconName | LucideIcon
 }
@@ -148,7 +135,6 @@ export interface StudyForgeTheme {
 
 export interface StudyForgeProps {
   brand?: { name: string; href: string }
-  roomName?: string
   categories?: Record<string, StudyForgeCategory>
   categoryOrder?: string[]
   modules: StudyForgeModuleTile[]
@@ -157,9 +143,10 @@ export interface StudyForgeProps {
   theme?: Partial<StudyForgeTheme>
   splashEnabled?: boolean
   focusActive?: boolean
-  onLaunchRoom?: (selectedModules: ModuleId[], presetId: string) => void
+  userLabel?: string | null
+  onCreateRoom?: (selectedModules: ModuleId[]) => void
   onOpenJoinModal?: () => void
-  onOpenSecurityModal?: () => void
+  onOpenAuthModal?: () => void
   onSearchQuery?: (query: string) => void
   reducedMotion?: boolean
   className?: string
@@ -168,22 +155,22 @@ export interface StudyForgeProps {
 const EASE_OUT = [0.22, 1, 0.36, 1] as const
 
 const DEFAULT_THEME: StudyForgeTheme = {
-  page: '#141414',
-  card: '#1D1C1B',
-  ink: '#F5F3EF',
-  grey: '#AAA7A3',
-  accent: '#FF814D',
-  accentDeep: '#F26A33',
-  onAccent: '#141414',
-  line: 'rgba(255, 255, 255, 0.16)',
+  page: '#0F1115',
+  card: '#161A22',
+  ink: '#F4F6FB',
+  grey: '#9AA4B2',
+  accent: '#38BDF8',
+  accentDeep: '#0EA5E9',
+  onAccent: '#08121F',
+  line: 'rgba(255, 255, 255, 0.14)',
 }
 
 const DEFAULT_SHADER = {
-  base: [0.078, 0.078, 0.078] as [number, number, number],
-  light: [1, 0.74, 0.52] as [number, number, number],
-  intensity: 0.17,
-  dust: 0.55,
-  grain: 0.025,
+  base: [0.059, 0.067, 0.082] as [number, number, number],
+  light: [0.42, 0.72, 1.0] as [number, number, number],
+  intensity: 0.18,
+  dust: 0.45,
+  grain: 0.02,
   cursor: 0.35,
   speed: 1,
   resolution: 0.75,
@@ -191,10 +178,10 @@ const DEFAULT_SHADER = {
 
 const SPLASH_DEFAULTS = {
   skipBelow: 1024,
-  firstStrike: 0.25,
-  strikeEvery: 0.09,
-  hold: 0.42,
-  flight: 0.78,
+  firstStrike: 0.22,
+  strikeEvery: 0.08,
+  hold: 0.38,
+  flight: 0.72,
   sparks: 7,
   storageKey: 'studyforge-splash-seen',
 }
@@ -208,9 +195,10 @@ interface ContextValue {
   defaultPreset: string
   splashEnabled: boolean
   focusActive: boolean
-  onLaunchRoom?: (selectedModules: ModuleId[], presetId: string) => void
+  userLabel: string | null
+  onCreateRoom?: (selectedModules: ModuleId[]) => void
   onOpenJoinModal?: () => void
-  onOpenSecurityModal?: () => void
+  onOpenAuthModal?: () => void
   onSearchQuery?: (query: string) => void
   reducedProp: boolean | undefined
 }
@@ -341,7 +329,7 @@ void main() {
   vec2 m = p - mouse;
   float glow = exp(-dot(m, m) * 7.0) * uCursor;
   vec3 col = uBase + uLight * (beam * uIntensity + dust * uDust * 0.5 + glow * 0.05);
-  col *= mix(0.72, 1.0, smoothstep(1.25, 0.35, length((uv - 0.5) * vec2(1.2, 1.0))));
+  col *= mix(0.76, 1.0, smoothstep(1.25, 0.35, length((uv - 0.5) * vec2(1.2, 1.0))));
   col += (hash(frag + fract(t * 7.3) * 91.0) - 0.5) * uGrain;
   fragColor = vec4(col, 1.0);
 }`
@@ -451,7 +439,7 @@ const WorkshopLight = ({
         mouse.x += (target.x - mouse.x) * 0.04
         mouse.y += (target.y - mouse.y) * 0.04
         if (isLit && openedAt === null) openedAt = time
-        const opening = openedAt === null ? 0 : (time - openedAt) / 1.6
+        const opening = openedAt === null ? 0 : (time - openedAt) / 1.5
         gl.uniform1f(uTime, still ? 12 : time)
         gl.uniform1f(uReveal, still ? 1 : Math.min(1, opening))
         gl.uniform1f(uCursor, fine && !still ? DEFAULT_SHADER.cursor : 0)
@@ -551,16 +539,16 @@ const WorkshopLight = ({
   )
 }
 
-/* ------------------------ Forging Wordmark Splash ------------------------ */
+/* ------------------------ Splash Wordmark Animation ------------------------ */
 
-const STRIKE = 0.36
-const DOT_DROP = 0.42
-const COOLING = ['#FFF6DD', '#FFC285', '#FF814D', '#F5F3EF']
+const STRIKE = 0.34
+const DOT_DROP = 0.4
+const COOLING = ['#E0F2FE', '#7DD3FC', '#38BDF8', '#F4F6FB']
 const GLOW = [
-  '0 0 30px rgba(255,190,120,0.9)',
-  '0 0 20px rgba(255,129,77,0.55)',
-  '0 0 8px rgba(255,129,77,0.2)',
-  '0 0 0 rgba(255,129,77,0)',
+  '0 0 28px rgba(125,211,252,0.9)',
+  '0 0 18px rgba(56,189,248,0.55)',
+  '0 0 8px rgba(56,189,248,0.2)',
+  '0 0 0 rgba(56,189,248,0)',
 ]
 
 const rand = (n: number) => {
@@ -571,14 +559,14 @@ const rand = (n: number) => {
 const sparksFor = (seed: number, count: number) =>
   Array.from({ length: count }, (_, i) => {
     const angle = -Math.PI * (0.1 + 0.8 * rand(seed * 31 + i))
-    const speed = 42 + 80 * rand(seed * 17 + i * 3)
+    const speed = 42 + 78 * rand(seed * 17 + i * 3)
     const r = (v: number) => Math.round(v * 10) / 10
     return {
       x: r(Math.cos(angle) * speed),
       y: r(Math.sin(angle) * speed),
       fall: r(26 + 44 * rand(seed * 7 + i * 11)),
       size: r(2 + 2.2 * rand(seed * 5 + i)),
-      duration: r(0.5 + 0.3 * rand(seed * 13 + i * 5)),
+      duration: r(0.48 + 0.28 * rand(seed * 13 + i * 5)),
     }
   })
 
@@ -629,7 +617,6 @@ const ForgeSplash = () => {
 
   const letters = useMemo(() => brand.name.split(''), [brand.name])
   const strikeAt = (i: number) => SPLASH_DEFAULTS.firstStrike + i * SPLASH_DEFAULTS.strikeEvery
-  const impactAt = (i: number) => strikeAt(i) + STRIKE * 0.35
   const dotAt = strikeAt(letters.length) + 0.06
   const dotImpact = dotAt + DOT_DROP
   const handoffAt = dotImpact + SPLASH_DEFAULTS.hold
@@ -679,7 +666,7 @@ const ForgeSplash = () => {
       try {
         sessionStorage.setItem(SPLASH_DEFAULTS.storageKey, '1')
       } catch {
-        // Ignore storage restrictions
+        // Ignore storage errors
       }
       if (!word || !logo) {
         later(0.35, finish)
@@ -701,14 +688,16 @@ const ForgeSplash = () => {
       started = true
       setStage('forge')
       letters.forEach((_, idx) =>
-        later(SPLASH_DEFAULTS.firstStrike + idx * SPLASH_DEFAULTS.strikeEvery + STRIKE * 0.35, () => jolt(1.6))
+        later(SPLASH_DEFAULTS.firstStrike + idx * SPLASH_DEFAULTS.strikeEvery + STRIKE * 0.35, () =>
+          jolt(1.4)
+        )
       )
-      later(dotImpact, () => jolt(3))
+      later(dotImpact, () => jolt(2.6))
       later(handoffAt, handoff)
     }
 
     document.fonts.ready.then(() => !cancelled && start())
-    later(0.6, start)
+    later(0.55, start)
 
     const onSkip = () => {
       if (handed) return
@@ -718,7 +707,7 @@ const ForgeSplash = () => {
       timers.length = 0
       setStage('skip')
       open()
-      later(0.3, finish)
+      later(0.28, finish)
     }
     skipRef.current = onSkip
     window.addEventListener('keydown', onSkip, { once: true })
@@ -748,7 +737,7 @@ const ForgeSplash = () => {
       <m.div
         initial={{ opacity: 0, scale: 0.8 }}
         animate={{ opacity: stage === 'forge' ? 1 : 0, scale: stage === 'forge' ? 1 : 1.2 }}
-        transition={{ duration: 0.6 }}
+        transition={{ duration: 0.55 }}
         className="sf-splash-heat absolute size-[65vmin] rounded-full"
       />
       <m.div
@@ -763,7 +752,7 @@ const ForgeSplash = () => {
           <m.span
             initial={{ opacity: 0, scaleX: 0.4 }}
             animate={{ opacity: stage === 'forge' ? 1 : 0, scaleX: 1 }}
-            transition={{ duration: 0.5 }}
+            transition={{ duration: 0.45 }}
             className="absolute inset-x-[-6%] bottom-[0.02em] h-px bg-white/15"
           />
           {letters.map((letter, idx) => (
@@ -787,8 +776,8 @@ const ForgeSplash = () => {
                   y: { duration: STRIKE, delay: strikeAt(idx), times: [0, 0.35, 1] },
                   scaleY: { duration: STRIKE, delay: strikeAt(idx), times: [0, 0.35, 1] },
                   scaleX: { duration: STRIKE, delay: strikeAt(idx), times: [0, 0.35, 1] },
-                  color: { duration: 1.1, delay: strikeAt(idx) + 0.08, times: [0, 0.2, 0.55, 1] },
-                  textShadow: { duration: 1.1, delay: strikeAt(idx) + 0.08, times: [0, 0.2, 0.55, 1] },
+                  color: { duration: 1.0, delay: strikeAt(idx) + 0.08, times: [0, 0.2, 0.55, 1] },
+                  textShadow: { duration: 1.0, delay: strikeAt(idx) + 0.08, times: [0, 0.2, 0.55, 1] },
                 }}
                 className="inline-block origin-bottom"
               >
@@ -796,7 +785,12 @@ const ForgeSplash = () => {
               </m.span>
               <span aria-hidden className="pointer-events-none absolute bottom-[0.1em] left-1/2 size-0">
                 {sparksFor(idx + 1, SPLASH_DEFAULTS.sparks).map((sp, sIdx) => (
-                  <Spark key={sIdx} spark={sp} at={impactAt(idx)} go={go} />
+                  <Spark
+                    key={sIdx}
+                    spark={sp}
+                    at={SPLASH_DEFAULTS.firstStrike + idx * SPLASH_DEFAULTS.strikeEvery + STRIKE * 0.35}
+                    go={go}
+                  />
                 ))}
               </span>
             </span>
@@ -826,10 +820,10 @@ const ForgeSplash = () => {
             opacity: stage === 'forge' ? 1 : 0,
             letterSpacing: stage === 'forge' ? '0.28em' : '0.42em',
           }}
-          transition={{ duration: 0.6, delay: stage === 'forge' ? Math.max(0, dotImpact - 0.1) : 0 }}
+          transition={{ duration: 0.55, delay: stage === 'forge' ? Math.max(0, dotImpact - 0.1) : 0 }}
           className="absolute top-[calc(100%+24px)] font-mono text-[11px] whitespace-nowrap text-[var(--fg-grey)] uppercase"
         >
-          College Study Group Platform
+          Study Together, Stay Ahead
         </m.p>
       </m.div>
     </div>
@@ -839,8 +833,18 @@ const ForgeSplash = () => {
 /* ------------------------------- Navbar ------------------------------- */
 
 const Navbar = () => {
-  const { brand, categories, categoryOrder, focusActive, onOpenSecurityModal, onOpenJoinModal, onSearchQuery } =
-    useStudyForge()
+  const {
+    brand,
+    categories,
+    categoryOrder,
+    focusActive,
+    userLabel,
+    onCreateRoom,
+    onOpenJoinModal,
+    onOpenAuthModal,
+    onSearchQuery,
+    modules,
+  } = useStudyForge()
   const [scrolled, setScrolled] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [catsOpen, setCatsOpen] = useState(false)
@@ -902,11 +906,11 @@ const Navbar = () => {
       className={cn(
         'sticky top-0 z-40 border-b transition-colors duration-300',
         scrolled || menuOpen
-          ? 'border-white/10 bg-[#141414]/80 backdrop-blur-md'
+          ? 'border-white/10 bg-[#0F1115]/85 backdrop-blur-md'
           : 'border-transparent bg-transparent'
       )}
     >
-      <nav aria-label="Main" className="mx-auto flex h-[72px] w-full max-w-[1600px] items-center gap-5 px-5 sm:px-8 lg:px-14">
+      <nav aria-label="Main" className="mx-auto flex h-[72px] w-full max-w-[1600px] items-center gap-4 px-5 sm:px-8 lg:px-14">
         <a
           href={sanitizeHref(brand.href)}
           className="sf-nav-logo sf-focus relative rounded-md text-[23px] leading-none font-extrabold tracking-[-0.045em] text-[var(--fg-ink)]"
@@ -933,7 +937,7 @@ const Navbar = () => {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -4, scale: 0.98 }}
                   transition={{ duration: 0.2, ease: EASE_OUT }}
-                  className="absolute top-full left-1/2 z-50 mt-2.5 w-[330px] -translate-x-1/2 rounded-[18px] border border-white/15 bg-[#181716]/95 p-2 shadow-2xl backdrop-blur-lg"
+                  className="absolute top-full left-1/2 z-50 mt-2.5 w-[320px] -translate-x-1/2 rounded-[18px] border border-white/12 bg-[#141820]/95 p-2 shadow-2xl backdrop-blur-lg"
                 >
                   <ul className="grid gap-0.5">
                     {categoryOrder.map((id) => {
@@ -970,7 +974,7 @@ const Navbar = () => {
           </li>
           <li>
             <a href="#workspace" className="sf-focus text-[14px] font-medium text-[var(--fg-ink)]/75 hover:text-[var(--fg-ink)]">
-              Playlists
+              Checklists
             </a>
           </li>
           <li>
@@ -985,23 +989,23 @@ const Navbar = () => {
           </li>
         </ul>
 
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto flex items-center gap-2">
           <form role="search" onSubmit={handleSearch} className="hidden items-center sm:flex">
             <m.div
               initial={false}
-              animate={{ width: searchOpen ? 'auto' : 40 }}
-              transition={{ duration: reduceMotion ? 0 : 0.3, ease: EASE_OUT }}
+              animate={{ width: searchOpen ? 'auto' : 38 }}
+              transition={{ duration: reduceMotion ? 0 : 0.28, ease: EASE_OUT }}
               className={cn(
-                'flex h-10 items-center overflow-hidden rounded-[12px] border transition-colors',
-                searchOpen ? 'border-white/15 bg-[#1D1C1B]/90' : 'border-transparent'
+                'flex h-9 items-center overflow-hidden rounded-[10px] border transition-colors',
+                searchOpen ? 'border-white/15 bg-[#161A22]' : 'border-transparent'
               )}
             >
               <button
                 type="submit"
-                aria-label="Search modules and lectures"
-                className="sf-focus grid size-10 shrink-0 cursor-pointer place-items-center text-[var(--fg-ink)]/80 hover:text-[var(--fg-ink)]"
+                aria-label="Search lectures"
+                className="sf-focus grid size-9 shrink-0 cursor-pointer place-items-center text-[var(--fg-ink)]/80 hover:text-[var(--fg-ink)]"
               >
-                <Search className="size-[18px]" />
+                <Search className="size-[17px]" />
               </button>
               <input
                 ref={searchInputRef}
@@ -1011,43 +1015,50 @@ const Navbar = () => {
                 tabIndex={searchOpen ? 0 : -1}
                 onChange={(e) => setQuery(e.target.value)}
                 onBlur={() => !query && setSearchOpen(false)}
-                placeholder="Search lectures, friends..."
+                placeholder="Search lectures..."
                 className={cn(
                   'h-full bg-transparent pr-3 text-[13px] text-[var(--fg-ink)] outline-none placeholder:text-[var(--fg-grey)]/75',
-                  searchOpen ? 'w-[180px]' : 'w-0'
+                  searchOpen ? 'w-[160px]' : 'w-0'
                 )}
               />
             </m.div>
           </form>
 
-          <button
-            type="button"
-            onClick={onOpenSecurityModal}
-            aria-label="Security and connection status"
-            title="Zero-Trust Security & Supabase Status"
-            className="sf-focus grid size-10 cursor-pointer place-items-center rounded-[12px] text-emerald-400 transition-colors hover:bg-white/[0.06]"
-          >
-            <ShieldCheck className="size-[19px]" />
-          </button>
-
           <a
             href="#workspace"
-            aria-label="Live Pomodoro Focus Timer"
-            title="Open Focus Timer"
-            className="sf-focus relative grid size-10 place-items-center rounded-[12px] text-[var(--fg-ink)]/80 transition-colors hover:bg-white/[0.06] hover:text-[var(--fg-ink)]"
+            aria-label="Focus Timer"
+            className="sf-focus relative hidden size-9 place-items-center rounded-[10px] text-[var(--fg-ink)]/80 transition-colors hover:bg-white/[0.06] hover:text-[var(--fg-ink)] sm:grid"
           >
-            <Timer className="size-[19px]" />
+            <Timer className="size-[18px]" />
             {focusActive && (
-              <span className="absolute top-2 right-2 size-2 rounded-full bg-[var(--fg-accent)] animate-pulse" />
+              <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-[var(--fg-accent)] animate-pulse" />
             )}
           </a>
 
           <button
             type="button"
             onClick={onOpenJoinModal}
-            className="sf-focus hidden cursor-pointer rounded-[11px] border border-white/15 px-3.5 py-2 text-[12.5px] font-semibold text-[var(--fg-ink)] transition-colors hover:bg-white/[0.08] md:inline-flex"
+            className="sf-focus hidden cursor-pointer rounded-[10px] border border-white/15 px-3 py-1.5 text-[12.5px] font-semibold text-[var(--fg-ink)] transition-colors hover:bg-white/[0.08] md:inline-flex"
           >
-            Join code
+            Join Room
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onCreateRoom?.(modules.map((mod) => mod.id))}
+            className="sf-focus hidden cursor-pointer items-center gap-1.5 rounded-[10px] bg-[var(--fg-accent)] px-3.5 py-1.5 text-[12.5px] font-bold text-[var(--fg-onAccent)] transition-colors hover:bg-[var(--fg-accentDeep)] sm:inline-flex"
+          >
+            <Plus className="size-3.5" strokeWidth={2.5} />
+            Create Room
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenAuthModal}
+            className="sf-focus hidden cursor-pointer items-center gap-1.5 rounded-[10px] border border-white/15 px-3 py-1.5 text-[12.5px] font-semibold text-[var(--fg-ink)] transition-colors hover:bg-white/[0.08] md:inline-flex"
+          >
+            <User className="size-3.5 text-[var(--fg-accent)]" />
+            <span className="max-w-[90px] truncate">{userLabel || 'Sign In'}</span>
           </button>
 
           <button
@@ -1055,7 +1066,7 @@ const Navbar = () => {
             aria-expanded={menuOpen}
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             onClick={() => setMenuOpen((v) => !v)}
-            className="sf-focus grid size-10 cursor-pointer place-items-center rounded-[12px] border border-white/15 text-[var(--fg-ink)] lg:hidden"
+            className="sf-focus grid size-9 cursor-pointer place-items-center rounded-[10px] border border-white/15 text-[var(--fg-ink)] lg:hidden"
           >
             {menuOpen ? <X className="size-4" /> : <Menu className="size-4" />}
           </button>
@@ -1069,32 +1080,47 @@ const Navbar = () => {
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.25, ease: EASE_OUT }}
-            className="overflow-hidden border-t border-white/10 bg-[#141414] lg:hidden"
+            className="overflow-hidden border-t border-white/10 bg-[#0F1115] lg:hidden"
           >
             <div className="flex flex-col gap-2 px-5 py-4">
-              <a href="#workspace" onClick={() => setMenuOpen(false)} className="rounded-lg px-3 py-2 text-sm font-medium text-[#F5F3EF] hover:bg-white/5">
-                Open Study Workspace
-              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false)
+                  onCreateRoom?.(modules.map((mod) => mod.id))
+                }}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#38BDF8] px-3 py-2.5 text-left text-sm font-bold text-[#08121F]"
+              >
+                <Plus className="size-4" />
+                Create Room
+              </button>
               <button
                 type="button"
                 onClick={() => {
                   setMenuOpen(false)
                   onOpenJoinModal?.()
                 }}
-                className="rounded-lg px-3 py-2 text-left text-sm font-medium text-[#FF814D] hover:bg-white/5"
+                className="rounded-lg px-3 py-2 text-left text-sm font-medium text-[#F4F6FB] hover:bg-white/5"
               >
-                Join with Invite Code
+                Join with Invite Link or Code
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setMenuOpen(false)
-                  onOpenSecurityModal?.()
+                  onOpenAuthModal?.()
                 }}
-                className="rounded-lg px-3 py-2 text-left text-sm font-medium text-emerald-400 hover:bg-white/5"
+                className="rounded-lg px-3 py-2 text-left text-sm font-medium text-[#38BDF8] hover:bg-white/5"
               >
-                Security &amp; Supabase Setup
+                {userLabel || 'Sign In / Create Account'}
               </button>
+              <a
+                href="#workspace"
+                onClick={() => setMenuOpen(false)}
+                className="rounded-lg px-3 py-2 text-sm font-medium text-[#9AA4B2] hover:bg-white/5"
+              >
+                Open Workspace
+              </a>
             </div>
           </m.div>
         )}
@@ -1143,7 +1169,7 @@ const HeroCopy = memo(function HeroCopy({
         className="flex items-center gap-3 font-mono text-[11px] tracking-[0.22em] text-[var(--fg-grey)] uppercase"
       >
         <span aria-hidden className="h-px w-7 bg-[var(--fg-accent)]" />
-        College Study Group Platform
+        Built for College Study Groups
       </m.p>
 
       <h1 className="sf-display mt-5 text-[var(--fg-ink)]">
@@ -1168,7 +1194,7 @@ const HeroCopy = memo(function HeroCopy({
         transition={{ delay: 0.55, duration: 0.55, ease: EASE_OUT }}
         className="mt-6 max-w-[30rem] text-[15.5px] leading-[1.6] text-[var(--fg-grey)] sm:text-[16.5px]"
       >
-        One private study workbench for college friends: turn YouTube playlists into shared checklists, chat live, compare LeetCode &amp; Codeforces side by side, and focus in synced sprints.
+        Create a room, share the invite link with friends, turn YouTube playlists into checklists, compare LeetCode &amp; Codeforces progress side by side, chat live, and study in synced focus sprints.
       </m.p>
 
       <m.div
@@ -1180,17 +1206,18 @@ const HeroCopy = memo(function HeroCopy({
         <button
           type="button"
           onClick={onPrimary}
-          className="sf-focus sf-sheen group relative inline-flex h-[50px] cursor-pointer items-center gap-2.5 overflow-hidden rounded-[15px] bg-[var(--fg-accent)] pr-5 pl-6 text-[14.5px] font-bold text-[var(--fg-onAccent)] transition-[background-color,translate,box-shadow] duration-300 hover:-translate-y-0.5 hover:bg-[var(--fg-accentDeep)] hover:shadow-[0_14px_30px_-14px_rgba(255,129,77,0.65)]"
+          className="sf-focus sf-sheen group relative inline-flex h-[50px] cursor-pointer items-center gap-2.5 overflow-hidden rounded-[14px] bg-[var(--fg-accent)] pr-5 pl-6 text-[14.5px] font-bold text-[var(--fg-onAccent)] transition-[background-color,translate,box-shadow] duration-300 hover:-translate-y-0.5 hover:bg-[var(--fg-accentDeep)] hover:shadow-[0_14px_30px_-14px_rgba(56,189,248,0.6)]"
         >
-          <span className="relative">Open study room</span>
+          <Plus className="relative size-[17px]" strokeWidth={2.6} />
+          <span className="relative">Create study room</span>
           <ArrowRight className="relative size-[17px] transition-transform group-hover:translate-x-1" />
         </button>
         <button
           type="button"
           onClick={onSecondary}
-          className="sf-focus inline-flex h-[50px] cursor-pointer items-center rounded-[15px] border border-white/35 px-5 text-[14.5px] font-medium text-[var(--fg-ink)] transition-colors hover:border-[var(--fg-ink)] hover:bg-[var(--fg-ink)] hover:text-[var(--fg-page)]"
+          className="sf-focus inline-flex h-[50px] cursor-pointer items-center rounded-[14px] border border-white/30 px-5 text-[14.5px] font-medium text-[var(--fg-ink)] transition-colors hover:border-[var(--fg-ink)] hover:bg-[var(--fg-ink)] hover:text-[var(--fg-page)]"
         >
-          Join with invite code
+          Join with invite link
         </button>
       </m.div>
     </div>
@@ -1236,7 +1263,6 @@ const StudyWorkbench = ({
 
   return (
     <div className="sf-mat relative rounded-[22px] p-2 pt-7 pl-7 sm:p-2.5 sm:pt-8 sm:pl-8">
-      {/* Cutting-mat rulers */}
       <div aria-hidden className="sf-ruler-x absolute top-2.5 right-3 left-8 h-4 sm:left-[40px]">
         {RULER_MARKS.map((mark) => (
           <span key={mark} className="absolute -translate-x-1/2" style={{ left: `${mark}%` }}>
@@ -1271,9 +1297,9 @@ const StudyWorkbench = ({
             <m.div
               key={activePresetId}
               aria-hidden
-              initial={{ x: '-65%', opacity: 0.8 }}
+              initial={{ x: '-65%', opacity: 0.75 }}
               animate={{ x: '165%', opacity: 0 }}
-              transition={{ duration: 1.0, ease: EASE_OUT }}
+              transition={{ duration: 0.95, ease: EASE_OUT }}
               className="sf-sweep pointer-events-none absolute inset-y-0 left-0 z-20 w-1/2"
             />
           </AnimatePresence>
@@ -1307,8 +1333,8 @@ const StudyWorkbench = ({
                 className={cn(
                   'sf-focus group relative flex cursor-pointer flex-col items-start rounded-[14px] border p-3.5 text-left transition-colors',
                   inKit
-                    ? 'border-[#FF814D]/65 bg-[#23201E] shadow-[0_14px_26px_-12px_rgba(0,0,0,0.85)]'
-                    : 'border-white/10 bg-[#171615]/85 hover:border-white/25 hover:bg-[#1E1C1A]'
+                    ? 'border-[#38BDF8]/60 bg-[#1B2230] shadow-[0_14px_28px_-12px_rgba(0,0,0,0.85)]'
+                    : 'border-white/10 bg-[#12161E]/85 hover:border-white/25 hover:bg-[#181D27]'
                 )}
               >
                 <div className="flex w-full items-center justify-between gap-2">
@@ -1339,7 +1365,7 @@ const StudyWorkbench = ({
                 <span className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-[var(--fg-grey)]">
                   {mod.description}
                 </span>
-                <span className="mt-2.5 inline-flex items-center gap-1 font-mono text-[10px] tracking-[0.08em] text-[#FF814D] uppercase">
+                <span className="mt-2.5 inline-flex items-center gap-1 font-mono text-[10px] tracking-[0.08em] text-[#38BDF8] uppercase">
                   {mod.stat}
                 </span>
               </m.button>
@@ -1349,7 +1375,7 @@ const StudyWorkbench = ({
 
         <p className="relative z-10 mt-3 flex items-center gap-1.5 font-mono text-[10px] tracking-[0.14em] text-white/55 uppercase">
           <MousePointerClick className="size-3.5 text-[var(--fg-accent)]" />
-          Toggle modules to customize your study room
+          Pick the tools to include in your new room
         </p>
       </div>
     </div>
@@ -1446,7 +1472,7 @@ const PresetPicker = ({
 /* ----------------------------- Hero Section ----------------------------- */
 
 const HeroInner = () => {
-  const { presets, modules, defaultPreset, onLaunchRoom, onOpenJoinModal } = useStudyForge()
+  const { presets, modules, defaultPreset, onCreateRoom, onOpenJoinModal } = useStudyForge()
   const { opened } = useContext(OpeningCtx)
   const reduceMotion = useReducedPref()
   const finePointer = useMediaQuery('(hover: hover) and (pointer: fine)')
@@ -1476,16 +1502,15 @@ const HeroInner = () => {
     setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))
   }, [])
 
-  const launch = () => {
+  const launchCreate = () => {
     const targetModules = selected.length > 0 ? selected : modules.map((mod) => mod.id)
-    onLaunchRoom?.(targetModules, presetId)
-    document.getElementById('workspace')?.scrollIntoView({ behavior: 'smooth' })
+    onCreateRoom?.(targetModules)
   }
 
-  const TRUST = [
-    { icon: BadgeCheck, text: 'Invite-only rooms' },
-    { icon: ShieldCheck, text: 'RLS & CSP hardened' },
-    { icon: Users, text: 'Free for friends' },
+  const HIGHLIGHTS = [
+    { icon: Users, text: 'Invite friends by link' },
+    { icon: BarChart3, text: 'Live peer comparison' },
+    { icon: Sparkles, text: 'Free for study groups' },
   ]
 
   return (
@@ -1496,7 +1521,7 @@ const HeroInner = () => {
           <HeroCopy
             lines={currentPreset.title}
             go={opened}
-            onPrimary={launch}
+            onPrimary={launchCreate}
             onSecondary={() => onOpenJoinModal?.()}
           />
           <m.ul
@@ -1505,7 +1530,7 @@ const HeroInner = () => {
             transition={{ delay: 0.78, duration: 0.5 }}
             className="mt-10 hidden flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] text-[var(--fg-grey)] lg:flex"
           >
-            {TRUST.map(({ icon: Icon, text }) => (
+            {HIGHLIGHTS.map(({ icon: Icon, text }) => (
               <li key={text} className="flex items-center gap-1.5">
                 <Icon className="size-[15px] text-[var(--fg-accent)]" />
                 {text}
@@ -1532,7 +1557,7 @@ const HeroInner = () => {
                   initial={{ opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
-                  className="pointer-events-none absolute top-11 right-6 z-30 flex items-center gap-1.5 rounded-full bg-[#F5F3EF] px-3 py-1 font-mono text-[10px] font-semibold tracking-[0.12em] text-[#141414] uppercase"
+                  className="pointer-events-none absolute top-11 right-6 z-30 flex items-center gap-1.5 rounded-full bg-[#F4F6FB] px-3 py-1 font-mono text-[10px] font-semibold tracking-[0.12em] text-[#08121F] uppercase"
                 >
                   <Eye className="size-3.5" />
                   Preview · {previewPreset.label}
@@ -1541,11 +1566,10 @@ const HeroInner = () => {
             </AnimatePresence>
           </div>
 
-          {/* Room Loadout Dock */}
           <div className="flex flex-col gap-3 rounded-[18px] border border-white/10 bg-[var(--fg-card)] p-3 sm:flex-row sm:items-center sm:gap-4 sm:pl-5">
             <div className="shrink-0">
               <p className="font-mono text-[10px] tracking-[0.18em] text-[var(--fg-accent)] uppercase">
-                Room Loadout
+                Room Setup
               </p>
               <p className="mt-0.5 text-[14.5px] font-semibold text-[var(--fg-ink)]">
                 <span className="tabular-nums">{selected.length}</span>{' '}
@@ -1577,7 +1601,7 @@ const HeroInner = () => {
               })}
               {selected.length === 0 && (
                 <li className="text-[12.5px] text-[var(--fg-grey)]">
-                  Click modules above to assemble your room.
+                  Select modules above to include in your room.
                 </li>
               )}
             </ul>
@@ -1594,18 +1618,18 @@ const HeroInner = () => {
               )}
               <button
                 type="button"
-                onClick={launch}
+                onClick={launchCreate}
                 className="sf-focus group inline-flex h-10 cursor-pointer items-center gap-2 rounded-[12px] bg-[var(--fg-accent)] px-4 text-[13.5px] font-bold text-[var(--fg-onAccent)] transition-colors hover:bg-[var(--fg-accentDeep)]"
               >
-                <span>Launch {selected.length || 'all'}</span>
-                <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
+                <Plus className="size-4" strokeWidth={2.5} />
+                <span>Create room</span>
               </button>
             </div>
           </div>
         </div>
 
         <ul className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] text-[var(--fg-grey)] lg:hidden">
-          {TRUST.map(({ icon: Icon, text }) => (
+          {HIGHLIGHTS.map(({ icon: Icon, text }) => (
             <li key={text} className="flex items-center gap-1.5">
               <Icon className="size-[15px] text-[var(--fg-accent)]" />
               {text}
@@ -1619,14 +1643,14 @@ const HeroInner = () => {
 
 const SCOPED_CSS = `
 .sf-forge-root .sf-display {
-  font-size: clamp(2.6rem, 0.9rem + 6.5vw, 4.3rem);
+  font-size: clamp(2.5rem, 0.9rem + 6.2vw, 4.2rem);
   font-weight: 760;
   line-height: 0.96;
   letter-spacing: -0.045em;
 }
 @media (min-width: 1024px) {
   .sf-forge-root .sf-display {
-    font-size: clamp(50px, min(5.2vw, 8.8svh), 84px);
+    font-size: clamp(48px, min(5.1vw, 8.6svh), 82px);
   }
 }
 .sf-mask { overflow: hidden; padding-bottom: 0.08em; margin-bottom: -0.08em; }
@@ -1647,34 +1671,34 @@ const SCOPED_CSS = `
   pointer-events: none;
 }
 .sf-sheen:hover::after { transform: translateX(120%); transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1); }
-.sf-light-fallback { background: linear-gradient(148deg, transparent 8%, rgba(255,189,133,0.08) 24%, rgba(255,189,133,0.03) 44%, transparent 62%); }
+.sf-light-fallback { background: linear-gradient(148deg, transparent 8%, rgba(56,189,248,0.09) 24%, rgba(56,189,248,0.03) 44%, transparent 62%); }
 .sf-light-canvas { opacity: 0; transition: opacity 1.1s ease; }
 .sf-light-canvas[data-ready='true'] { opacity: 1; }
-.sf-mat { background: var(--fg-card); border: 1px solid rgba(255,255,255,0.09); box-shadow: 0 36px 72px -38px rgba(0,0,0,0.92); }
-.sf-board { background: #181615; }
+.sf-mat { background: var(--fg-card); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 36px 72px -38px rgba(0,0,0,0.92); }
+.sf-board { background: #10141C; }
 .sf-grid-bg {
   background-image:
-    linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
+    linear-gradient(rgba(148,163,184,0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148,163,184,0.05) 1px, transparent 1px);
   background-size: 28px 28px;
 }
 .sf-lamp {
-  background: radial-gradient(circle at calc(var(--lx) * 1%) calc(var(--ly) * 1%), rgba(255, 226, 190, 0.2) 0%, rgba(255, 226, 190, 0.06) 26%, transparent 54%);
+  background: radial-gradient(circle at calc(var(--lx) * 1%) calc(var(--ly) * 1%), rgba(125, 211, 252, 0.22) 0%, rgba(56, 189, 248, 0.06) 26%, transparent 54%);
   mix-blend-mode: soft-light;
 }
-.sf-sweep { background: linear-gradient(90deg, transparent, rgba(255, 230, 200, 0.14) 50%, transparent); mix-blend-mode: screen; }
-.sf-ruler-x, .sf-ruler-y { font-family: var(--font-mono); font-size: 9px; color: rgba(245,243,239,0.4); }
-.sf-ruler-x { background: repeating-linear-gradient(90deg, rgba(245,243,239,0.24) 0 1px, transparent 1px 1%) bottom / 100% 5px no-repeat; }
-.sf-ruler-y { background: repeating-linear-gradient(180deg, rgba(245,243,239,0.24) 0 1px, transparent 1px 1.5%) right / 5px 100% no-repeat; }
-.sf-splash-word { font-size: clamp(56px, 10vw, 148px); }
-.sf-splash-heat { background: radial-gradient(circle, rgba(255,129,77,0.18) 0%, rgba(255,129,77,0.05) 40%, transparent 70%); }
-.sf-spark { background: #ffd9a0; box-shadow: 0 0 6px 1px rgba(255,170,90,0.85), 0 0 12px 2px rgba(255,129,77,0.45); }
-.sf-ember { text-shadow: 0 0 10px rgba(255,129,77,0.45); }
+.sf-sweep { background: linear-gradient(90deg, transparent, rgba(186, 230, 253, 0.14) 50%, transparent); mix-blend-mode: screen; }
+.sf-ruler-x, .sf-ruler-y { font-family: var(--font-mono); font-size: 9px; color: rgba(244,246,251,0.38); }
+.sf-ruler-x { background: repeating-linear-gradient(90deg, rgba(244,246,251,0.22) 0 1px, transparent 1px 1%) bottom / 100% 5px no-repeat; }
+.sf-ruler-y { background: repeating-linear-gradient(180deg, rgba(244,246,251,0.22) 0 1px, transparent 1px 1.5%) right / 5px 100% no-repeat; }
+.sf-splash-word { font-size: clamp(56px, 10vw, 144px); }
+.sf-splash-heat { background: radial-gradient(circle, rgba(56,189,248,0.18) 0%, rgba(56,189,248,0.05) 40%, transparent 70%); }
+.sf-spark { background: #bae6fd; box-shadow: 0 0 6px 1px rgba(125,211,252,0.85), 0 0 12px 2px rgba(56,189,248,0.45); }
+.sf-ember { text-shadow: 0 0 10px rgba(56,189,248,0.5); }
 .sf-forge-root[data-splash='on'] .sf-nav-logo:not(.sf-splash-word) { opacity: 0; }
 @media (max-width: 1023.98px), (prefers-reduced-motion: reduce) {
   .sf-splash { display: none !important; }
 }
-.sf-splash { animation: sf-splash-failsafe 0.35s ease 5.5s forwards; }
+.sf-splash { animation: sf-splash-failsafe 0.35s ease 5.2s forwards; }
 @keyframes sf-splash-failsafe { to { opacity: 0; visibility: hidden; } }
 `
 
@@ -1688,9 +1712,10 @@ export function StudyForgeHero({
   theme,
   splashEnabled = true,
   focusActive = false,
-  onLaunchRoom,
+  userLabel = null,
+  onCreateRoom,
   onOpenJoinModal,
-  onOpenSecurityModal,
+  onOpenAuthModal,
   onSearchQuery,
   reducedMotion,
   className,
@@ -1731,9 +1756,10 @@ export function StudyForgeHero({
     defaultPreset: defaultPreset ?? presets[0]?.id ?? 'all',
     splashEnabled,
     focusActive,
-    onLaunchRoom,
+    userLabel,
+    onCreateRoom,
     onOpenJoinModal,
-    onOpenSecurityModal,
+    onOpenAuthModal,
     onSearchQuery,
     reducedProp: reducedMotion,
   }

@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { BarChart3, Code2, Flame, Loader2, RefreshCw, Trophy } from 'lucide-react'
+import { BarChart3, Code2, Flame, Loader2, RefreshCw, Trophy, Users } from 'lucide-react'
 import type { CodingStats, StudyMember, StudyPlaylist } from '@/lib/types'
 
 interface Props {
@@ -43,24 +43,16 @@ function CompareRow({ label, aVal, bVal, aColor, bColor, suffix = '' }: CompareR
             style={{ width: `${(aVal / max) * 100}%`, backgroundColor: aColor }}
           />
         </div>
-        <span
-          className={`font-mono text-sm font-bold ${
-            aWins ? 'text-[#FF814D]' : 'text-[#F5F3EF]'
-          }`}
-        >
+        <span className={`font-mono text-sm font-bold ${aWins ? 'text-[#38BDF8]' : 'text-[#F4F6FB]'}`}>
           {aVal}
           {suffix}
         </span>
       </div>
-      <span className="text-center font-mono text-[10.5px] tracking-wider text-[#AAA7A3] uppercase">
+      <span className="text-center font-mono text-[10.5px] tracking-wider text-[#9AA4B2] uppercase">
         {label}
       </span>
       <div className="flex items-center gap-2.5">
-        <span
-          className={`font-mono text-sm font-bold ${
-            bWins ? 'text-[#FF814D]' : 'text-[#F5F3EF]'
-          }`}
-        >
+        <span className={`font-mono text-sm font-bold ${bWins ? 'text-[#38BDF8]' : 'text-[#F4F6FB]'}`}>
           {bVal}
           {suffix}
         </span>
@@ -100,19 +92,12 @@ export function ComparisonPanel({
   const left = members.find((m) => m.id === leftId) ?? members[0]
   const right = members.find((m) => m.id === rightId) ?? members[1] ?? members[0]
 
-  const chartData = members.map((mem) => {
-    const lc = mem.coding.leetcode
-    const cf = mem.coding.codeforces
-    const done = videosDoneFor(mem.id)
-    return {
-      name: mem.displayName.split(' ')[0],
-      Easy: lc?.easySolved ?? 0,
-      Medium: lc?.mediumSolved ?? 0,
-      Hard: lc?.hardSolved ?? 0,
-      PlaylistPct: totalVideos > 0 ? Math.round((done / totalVideos) * 100) : 0,
-      CFRating: cf?.rating ?? 0,
-    }
-  })
+  const chartData = members.map((mem) => ({
+    name: mem.displayName.split(' ')[0],
+    Easy: mem.coding.leetcode?.easySolved ?? 0,
+    Medium: mem.coding.leetcode?.mediumSolved ?? 0,
+    Hard: mem.coding.leetcode?.hardSolved ?? 0,
+  }))
 
   const ranked = [...members].sort((a, b) => {
     const scoreA =
@@ -139,16 +124,16 @@ export function ComparisonPanel({
       })
       const data = await res.json()
       if (!res.ok) {
-        setSyncMsg({ kind: 'err', text: data.error ?? 'Sync failed.' })
+        setSyncMsg({ kind: 'err', text: data.error ?? 'Could not sync stats.' })
         return
       }
       onUpdateCodingStats(currentUserId, data.stats)
       setSyncMsg({
         kind: 'ok',
-        text: `Synced ${data.stats.handle} (${platform}): ${data.stats.totalSolved} solved (${data.stats.source}).`,
+        text: `Updated ${data.stats.handle} (${platform}): ${data.stats.totalSolved} solved.`,
       })
     } catch {
-      setSyncMsg({ kind: 'err', text: 'Network error during sync.' })
+      setSyncMsg({ kind: 'err', text: 'Could not sync right now. Please try again.' })
     } finally {
       setSyncing(false)
     }
@@ -156,147 +141,153 @@ export function ComparisonPanel({
 
   return (
     <div className="space-y-5">
-      {/* Head-to-Head Friend Comparison */}
       <div className="sf-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
           <div>
-            <h3 className="flex items-center gap-2 text-base font-bold text-[#F5F3EF]">
-              <BarChart3 className="size-5 text-[#FF814D]" />
+            <h3 className="flex items-center gap-2 text-base font-bold text-[#F4F6FB]">
+              <BarChart3 className="size-5 text-[#38BDF8]" />
               Person-to-Person Comparison
             </h3>
-            <p className="mt-0.5 text-xs text-[#AAA7A3]">
-              Compare any two friends side by side across lecture checklists, streaks, LeetCode, and Codeforces.
+            <p className="mt-0.5 text-xs text-[#9AA4B2]">
+              Compare progress across lectures, streaks, LeetCode, and Codeforces.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={leftId}
-              onChange={(e) => setLeftId(e.target.value)}
-              className="sf-focus rounded-[10px] border border-white/15 bg-[#141414] px-3 py-1.5 text-xs font-semibold text-[#F5F3EF]"
-            >
-              {members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.displayName}
-                </option>
-              ))}
-            </select>
-            <span className="font-mono text-xs text-[#AAA7A3]">vs</span>
-            <select
-              value={rightId}
-              onChange={(e) => setRightId(e.target.value)}
-              className="sf-focus rounded-[10px] border border-white/15 bg-[#141414] px-3 py-1.5 text-xs font-semibold text-[#F5F3EF]"
-            >
-              {members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.displayName}
-                </option>
-              ))}
-            </select>
-          </div>
+          {members.length >= 2 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={leftId}
+                onChange={(e) => setLeftId(e.target.value)}
+                className="sf-focus rounded-[10px] border border-white/15 bg-[#0F1115] px-3 py-1.5 text-xs font-semibold text-[#F4F6FB]"
+              >
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.displayName}
+                  </option>
+                ))}
+              </select>
+              <span className="font-mono text-xs text-[#9AA4B2]">vs</span>
+              <select
+                value={rightId}
+                onChange={(e) => setRightId(e.target.value)}
+                className="sf-focus rounded-[10px] border border-white/15 bg-[#0F1115] px-3 py-1.5 text-xs font-semibold text-[#F4F6FB]"
+              >
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.displayName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
-        <div className="mt-4 divide-y divide-white/[0.06]">
-          <CompareRow
-            label="Lectures"
-            aVal={videosDoneFor(left.id)}
-            bVal={videosDoneFor(right.id)}
-            aColor={left.avatarColor}
-            bColor={right.avatarColor}
-          />
-          <CompareRow
-            label="Playlist %"
-            aVal={totalVideos ? Math.round((videosDoneFor(left.id) / totalVideos) * 100) : 0}
-            bVal={totalVideos ? Math.round((videosDoneFor(right.id) / totalVideos) * 100) : 0}
-            aColor={left.avatarColor}
-            bColor={right.avatarColor}
-            suffix="%"
-          />
-          <CompareRow
-            label="LeetCode"
-            aVal={left.coding.leetcode?.totalSolved ?? 0}
-            bVal={right.coding.leetcode?.totalSolved ?? 0}
-            aColor={left.avatarColor}
-            bColor={right.avatarColor}
-          />
-          <CompareRow
-            label="LC Medium"
-            aVal={left.coding.leetcode?.mediumSolved ?? 0}
-            bVal={right.coding.leetcode?.mediumSolved ?? 0}
-            aColor={left.avatarColor}
-            bColor={right.avatarColor}
-          />
-          <CompareRow
-            label="LC Hard"
-            aVal={left.coding.leetcode?.hardSolved ?? 0}
-            bVal={right.coding.leetcode?.hardSolved ?? 0}
-            aColor={left.avatarColor}
-            bColor={right.avatarColor}
-          />
-          <CompareRow
-            label="CF Rating"
-            aVal={left.coding.codeforces?.rating ?? 0}
-            bVal={right.coding.codeforces?.rating ?? 0}
-            aColor={left.avatarColor}
-            bColor={right.avatarColor}
-          />
-          <CompareRow
-            label="Streak"
-            aVal={left.streakDays}
-            bVal={right.streakDays}
-            aColor={left.avatarColor}
-            bColor={right.avatarColor}
-            suffix="d"
-          />
-          <CompareRow
-            label="Focus / wk"
-            aVal={Math.round(left.focusMinutesWeek / 60)}
-            bVal={Math.round(right.focusMinutesWeek / 60)}
-            aColor={left.avatarColor}
-            bColor={right.avatarColor}
-            suffix="h"
-          />
-        </div>
+        {members.length < 2 ? (
+          <div className="flex flex-col items-center justify-center py-10 text-center">
+            <Users className="size-7 text-[#38BDF8]/70" />
+            <p className="mt-2.5 text-sm font-semibold text-[#F4F6FB]">
+              Invite at least one friend to compare side by side
+            </p>
+            <p className="mt-1 text-xs text-[#9AA4B2]">
+              Share your room invite link so your friends can join and sync their stats.
+            </p>
+          </div>
+        ) : (
+          left &&
+          right && (
+            <div className="mt-4 divide-y divide-white/[0.06]">
+              <CompareRow
+                label="Lectures"
+                aVal={videosDoneFor(left.id)}
+                bVal={videosDoneFor(right.id)}
+                aColor={left.avatarColor}
+                bColor={right.avatarColor}
+              />
+              <CompareRow
+                label="Playlist %"
+                aVal={totalVideos ? Math.round((videosDoneFor(left.id) / totalVideos) * 100) : 0}
+                bVal={totalVideos ? Math.round((videosDoneFor(right.id) / totalVideos) * 100) : 0}
+                aColor={left.avatarColor}
+                bColor={right.avatarColor}
+                suffix="%"
+              />
+              <CompareRow
+                label="LeetCode"
+                aVal={left.coding.leetcode?.totalSolved ?? 0}
+                bVal={right.coding.leetcode?.totalSolved ?? 0}
+                aColor={left.avatarColor}
+                bColor={right.avatarColor}
+              />
+              <CompareRow
+                label="LC Medium"
+                aVal={left.coding.leetcode?.mediumSolved ?? 0}
+                bVal={right.coding.leetcode?.mediumSolved ?? 0}
+                aColor={left.avatarColor}
+                bColor={right.avatarColor}
+              />
+              <CompareRow
+                label="LC Hard"
+                aVal={left.coding.leetcode?.hardSolved ?? 0}
+                bVal={right.coding.leetcode?.hardSolved ?? 0}
+                aColor={left.avatarColor}
+                bColor={right.avatarColor}
+              />
+              <CompareRow
+                label="CF Rating"
+                aVal={left.coding.codeforces?.rating ?? 0}
+                bVal={right.coding.codeforces?.rating ?? 0}
+                aColor={left.avatarColor}
+                bColor={right.avatarColor}
+              />
+              <CompareRow
+                label="Streak"
+                aVal={left.streakDays}
+                bVal={right.streakDays}
+                aColor={left.avatarColor}
+                bColor={right.avatarColor}
+                suffix="d"
+              />
+            </div>
+          )
+        )}
       </div>
 
-      {/* Charts + Leaderboard Row */}
       <div className="grid gap-5 lg:grid-cols-12">
         <div className="sf-card p-5 lg:col-span-7">
-          <h4 className="mb-3 text-sm font-bold text-[#F5F3EF]">
-            LeetCode Difficulty Breakdown (Group)
+          <h4 className="mb-3 text-sm font-bold text-[#F4F6FB]">
+            LeetCode Difficulty Breakdown
           </h4>
-          <div className="h-[260px] w-full">
+          <div className="h-[250px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
-                <XAxis dataKey="name" stroke="#AAA7A3" fontSize={12} />
-                <YAxis stroke="#AAA7A3" fontSize={12} />
+                <XAxis dataKey="name" stroke="#9AA4B2" fontSize={12} />
+                <YAxis stroke="#9AA4B2" fontSize={12} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#1D1C1B',
-                    border: '1px solid rgba(255,255,255,0.14)',
+                    backgroundColor: '#161A22',
+                    border: '1px solid rgba(255,255,255,0.12)',
                     borderRadius: 12,
-                    color: '#F5F3EF',
+                    color: '#F4F6FB',
                     fontSize: 12,
                   }}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="Easy" stackId="lc" fill="#34D399" radius={[0, 0, 0, 0]} />
-                <Bar dataKey="Medium" stackId="lc" fill="#FBBF24" radius={[0, 0, 0, 0]} />
-                <Bar dataKey="Hard" stackId="lc" fill="#FF814D" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="Easy" stackId="lc" fill="#34D399" />
+                <Bar dataKey="Medium" stackId="lc" fill="#60A5FA" />
+                <Bar dataKey="Hard" stackId="lc" fill="#A78BFA" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Coding Profile Live Sync Card */}
         <div className="sf-card flex flex-col justify-between p-5 lg:col-span-5">
           <div>
-            <h4 className="flex items-center gap-2 text-sm font-bold text-[#F5F3EF]">
-              <Code2 className="size-4 text-[#FF814D]" />
-              Sync Coding Platform Handle
+            <h4 className="flex items-center gap-2 text-sm font-bold text-[#F4F6FB]">
+              <Code2 className="size-4 text-[#38BDF8]" />
+              Link Coding Profile
             </h4>
-            <p className="mt-1 text-xs text-[#AAA7A3]">
-              Cached server-side (10 min TTL) &amp; rate-limited. Uses allowlisted hosts only (LeetCode GraphQL &amp; official Codeforces API).
+            <p className="mt-1 text-xs text-[#9AA4B2]">
+              Connect your LeetCode or Codeforces username to appear on the group leaderboard.
             </p>
             <form onSubmit={handleSync} className="mt-4 space-y-3">
               <div className="grid grid-cols-2 gap-2">
@@ -311,8 +302,8 @@ export function ComparisonPanel({
                     }}
                     className={`sf-focus cursor-pointer rounded-[10px] border py-2 text-xs font-bold capitalize transition-colors ${
                       platform === plat
-                        ? 'border-[#FF814D] bg-[#FF814D] text-[#141414]'
-                        : 'border-white/15 bg-[#141414] text-[#F5F3EF]'
+                        ? 'border-[#38BDF8] bg-[#38BDF8] text-[#08121F]'
+                        : 'border-white/15 bg-[#0F1115] text-[#F4F6FB]'
                     }`}
                   >
                     {plat}
@@ -325,19 +316,19 @@ export function ComparisonPanel({
                 onChange={(e) => setHandle(e.target.value)}
                 maxLength={39}
                 placeholder={`Your ${platform} username`}
-                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#141414] px-3 py-2 font-mono text-xs text-[#F5F3EF]"
+                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#0F1115] px-3 py-2 font-mono text-xs text-[#F4F6FB]"
               />
               <button
                 type="submit"
                 disabled={syncing || !handle.trim()}
-                className="sf-focus inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#FF814D] py-2.5 text-xs font-bold text-[#141414] hover:bg-[#F26A33] disabled:opacity-45"
+                className="sf-focus inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#38BDF8] py-2.5 text-xs font-bold text-[#08121F] hover:bg-[#0EA5E9] disabled:opacity-45"
               >
                 {syncing ? (
                   <Loader2 className="size-3.5 animate-spin" />
                 ) : (
                   <RefreshCw className="size-3.5" />
                 )}
-                Sync {platform} stats
+                Sync {platform}
               </button>
             </form>
             {syncMsg && (
@@ -352,21 +343,17 @@ export function ComparisonPanel({
               </p>
             )}
           </div>
-          <p className="mt-4 font-mono text-[10px] text-[#AAA7A3]">
-            Note: LeetCode has no official public API, so stats are fetched best-effort via a cached server adapter.
-          </p>
         </div>
       </div>
 
-      {/* Group Leaderboard Table */}
       <div className="sf-card overflow-hidden">
         <div className="flex items-center gap-2 border-b border-white/10 px-5 py-3.5">
-          <Trophy className="size-4 text-[#FF814D]" />
-          <h4 className="text-sm font-bold text-[#F5F3EF]">Study Group Leaderboard</h4>
+          <Trophy className="size-4 text-[#38BDF8]" />
+          <h4 className="text-sm font-bold text-[#F4F6FB]">Group Leaderboard</h4>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-white/10 bg-[#141414] font-mono text-[10px] tracking-wider text-[#AAA7A3] uppercase">
+            <thead className="border-b border-white/10 bg-[#0F1115] font-mono text-[10px] tracking-wider text-[#9AA4B2] uppercase">
               <tr>
                 <th className="px-5 py-3">#</th>
                 <th className="px-4 py-3">Member</th>
@@ -374,7 +361,6 @@ export function ComparisonPanel({
                 <th className="px-4 py-3">LeetCode</th>
                 <th className="px-4 py-3">Codeforces</th>
                 <th className="px-4 py-3">Streak</th>
-                <th className="px-4 py-3">Focus / wk</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.06]">
@@ -383,23 +369,21 @@ export function ComparisonPanel({
                 const pct = totalVideos ? Math.round((done / totalVideos) * 100) : 0
                 return (
                   <tr key={mem.id} className="hover:bg-white/[0.02]">
-                    <td className="px-5 py-3 font-mono font-bold text-[#FF814D]">
-                      {idx + 1}
-                    </td>
+                    <td className="px-5 py-3 font-mono font-bold text-[#38BDF8]">{idx + 1}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2.5">
                         <span
-                          className="grid size-7 shrink-0 place-items-center rounded-full text-[10px] font-bold text-[#141414]"
+                          className="grid size-7 shrink-0 place-items-center rounded-full text-[10px] font-bold text-[#08121F]"
                           style={{ backgroundColor: mem.avatarColor }}
                         >
                           {mem.initials}
                         </span>
                         <div>
-                          <span className="block font-semibold text-[#F5F3EF]">
+                          <span className="block font-semibold text-[#F4F6FB]">
                             {mem.displayName}
                           </span>
-                          <span className="font-mono text-[10px] text-[#AAA7A3]">
-                            @{mem.coding.leetcode?.handle ?? 'unlinked'}
+                          <span className="font-mono text-[10px] text-[#9AA4B2]">
+                            {mem.coding.leetcode?.handle ? `@${mem.coding.leetcode.handle}` : 'Not linked'}
                           </span>
                         </div>
                       </div>
@@ -408,24 +392,16 @@ export function ComparisonPanel({
                       {done}/{totalVideos} ({pct}%)
                     </td>
                     <td className="px-4 py-3 font-mono">
-                      <span className="font-bold text-[#F5F3EF]">
-                        {mem.coding.leetcode?.totalSolved ?? 0}
-                      </span>{' '}
-                      <span className="text-[#AAA7A3]">
-                        ({mem.coding.leetcode?.rating ?? 0})
-                      </span>
+                      {mem.coding.leetcode?.totalSolved ?? 0}
                     </td>
                     <td className="px-4 py-3 font-mono">
                       {mem.coding.codeforces?.rating ?? 0}
                     </td>
                     <td className="px-4 py-3 font-mono">
-                      <span className="inline-flex items-center gap-1 text-[#FF814D]">
+                      <span className="inline-flex items-center gap-1 text-[#38BDF8]">
                         <Flame className="size-3.5" />
                         {mem.streakDays}d
                       </span>
-                    </td>
-                    <td className="px-4 py-3 font-mono">
-                      {Math.round(mem.focusMinutesWeek / 60)}h {mem.focusMinutesWeek % 60}m
                     </td>
                   </tr>
                 )

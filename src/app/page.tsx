@@ -1,8 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { StudyForgeHero } from '@/components/ui/study-forge-hero'
-import type { StudyForgeCategory, StudyForgeModuleTile, StudyForgePreset } from '@/components/ui/study-forge-hero'
+import type {
+  StudyForgeCategory,
+  StudyForgeModuleTile,
+  StudyForgePreset,
+} from '@/components/ui/study-forge-hero'
 import { StudyWorkspace } from '@/components/room/StudyWorkspace'
 import type { ModuleId } from '@/lib/types'
 
@@ -11,25 +15,25 @@ const CATEGORIES: Record<string, StudyForgeCategory> = {
     label: 'DSA Sprint',
     icon: 'code',
     href: '#workspace',
-    blurb: 'Striver A2Z, LeetCode & Codeforces tracking',
+    blurb: 'LeetCode & Codeforces progress with friends',
   },
   webdev: {
     label: 'Web Dev',
     icon: 'layers',
     href: '#workspace',
-    blurb: 'Full-stack playlists, builds & code reviews',
+    blurb: 'Full-stack playlists, notes & collaborative sketching',
   },
   exams: {
     label: 'Exam Prep',
     icon: 'book',
     href: '#workspace',
-    blurb: 'OS, DBMS, CN revision goals & Pomodoro sprints',
+    blurb: 'Shared revision goals & synced Pomodoro sprints',
   },
   sync: {
-    label: 'Coding Sync',
+    label: 'Leaderboard',
     icon: 'compare',
     href: '#workspace',
-    blurb: 'Side-by-side peer comparison & leaderboards',
+    blurb: 'Side-by-side peer comparison',
   },
 }
 
@@ -38,18 +42,16 @@ const MODULES: StudyForgeModuleTile[] = [
     id: 'youtube',
     name: 'YouTube Checklists',
     category: 'dsa',
-    stat: 'Auto-import',
-    accent: '#FF814D',
-    description: 'Paste any playlist URL to turn videos into personal checkmarks.',
+    stat: 'Shared progress',
+    description: 'Turn any YouTube playlist into a checklist everyone tracks together.',
     icon: 'youtube',
   },
   {
     id: 'chat',
     name: 'Group Chat',
     category: 'dsa',
-    stat: 'XSS-safe live',
-    accent: '#38BDF8',
-    description: 'Real-time friend chat with automatic lecture milestone posts.',
+    stat: 'Real-time',
+    description: 'Message friends inside your room with live milestone updates.',
     icon: 'chat',
   },
   {
@@ -57,8 +59,7 @@ const MODULES: StudyForgeModuleTile[] = [
     name: 'Shared Goals',
     category: 'exams',
     stat: 'Daily & weekly',
-    accent: '#34D399',
-    description: 'Set collective targets and track every member bar side by side.',
+    description: 'Set group targets and track completion side by side.',
     icon: 'goals',
   },
   {
@@ -66,17 +67,15 @@ const MODULES: StudyForgeModuleTile[] = [
     name: 'Peer Comparison',
     category: 'sync',
     stat: 'Head-to-head',
-    accent: '#FBBF24',
-    description: 'Compare playlist %, hours, streaks & solved counts per friend.',
+    description: 'Compare lecture counts, streaks, and coding stats across friends.',
     icon: 'compare',
   },
   {
     id: 'leetcode',
     name: 'LeetCode & CF',
     category: 'sync',
-    stat: 'Cached sync',
-    accent: '#FF814D',
-    description: 'Link handles for Easy/Med/Hard solved counts & contest ratings.',
+    stat: 'Live profiles',
+    description: 'Link handles to show Easy, Medium, Hard counts and ratings.',
     icon: 'leetcode',
   },
   {
@@ -84,40 +83,43 @@ const MODULES: StudyForgeModuleTile[] = [
     name: 'Synced Pomodoro',
     category: 'exams',
     stat: '25 / 50 min',
-    accent: '#A78BFA',
-    description: 'Shared focus sprints showing who is grinding live right now.',
+    description: 'Study in synced focus sprints with your friends.',
     icon: 'pomodoro',
   },
   {
     id: 'whiteboard',
     name: 'Whiteboard',
     category: 'webdev',
-    stat: 'Safe PNG',
-    accent: '#38BDF8',
-    description: 'Sketch trees, graphs, and diagrams on a shared dot-grid canvas.',
+    stat: 'Dot-grid canvas',
+    description: 'Sketch diagrams, trees, and notes together in real time.',
     icon: 'whiteboard',
   },
   {
     id: 'ai',
     name: 'AI Study Buddy',
     category: 'exams',
-    stat: 'Quota-guarded',
-    accent: '#FF814D',
-    description: 'Instant explanations, quizzes, summaries & progressive hints.',
+    stat: 'Instant help',
+    description: 'Ask for explanations, quick quizzes, summaries, or hints.',
     icon: 'ai',
   },
   {
     id: 'streaks',
     name: 'Streaks & Badges',
     category: 'dsa',
-    stat: 'Confetti 🎉',
-    accent: '#34D399',
-    description: 'Daily streaks and milestone celebrations to keep everyone going.',
+    stat: 'Keep momentum',
+    description: 'Celebrate daily streaks and finished playlists together.',
     icon: 'streaks',
   },
 ]
 
 const PRESETS: StudyForgePreset[] = [
+  {
+    id: 'all',
+    label: 'All Tools',
+    icon: 'layout-grid',
+    modules: ['youtube', 'chat', 'goals', 'compare', 'leetcode', 'pomodoro', 'whiteboard', 'ai', 'streaks'],
+    title: ['Track Every', 'Lecture', 'Together.'],
+  },
   {
     id: 'dsa',
     label: 'DSA Sprint',
@@ -126,18 +128,11 @@ const PRESETS: StudyForgePreset[] = [
     title: ['Compare', 'LeetCode', 'Side by Side.'],
   },
   {
-    id: 'all',
-    label: 'All Modules',
-    icon: 'layout-grid',
-    modules: ['youtube', 'chat', 'goals', 'compare', 'leetcode', 'pomodoro', 'whiteboard', 'ai', 'streaks'],
-    title: ['Track Every', 'Lecture', 'Together.'],
-  },
-  {
     id: 'webdev',
     label: 'Web Dev',
     icon: 'layers',
     modules: ['youtube', 'chat', 'goals', 'whiteboard', 'ai'],
-    title: ['Build And', 'Ship Skills', 'Together.'],
+    title: ['Build And', 'Learn Skills', 'Together.'],
   },
   {
     id: 'exam',
@@ -149,14 +144,33 @@ const PRESETS: StudyForgePreset[] = [
 ]
 
 export default function HomePage() {
-  const [enabledModules, setEnabledModules] = useState<ModuleId[]>(PRESETS[1].modules)
+  const [selectedModules, setSelectedModules] = useState<ModuleId[]>(PRESETS[0].modules)
   const [searchFilter, setSearchFilter] = useState('')
+  const [showCreateModal, setShowCreateModal] = useState(false)
   const [showJoinModal, setShowJoinModal] = useState(false)
-  const [showSecurityModal, setShowSecurityModal] = useState(false)
+  const [showAuthModal, setShowAuthModal] = useState(false)
   const [focusActive, setFocusActive] = useState(false)
+  const [userLabel, setUserLabel] = useState<string | null>(null)
+  const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null)
+
+  // Read ?invite=CODE from host's shared link, then clean URL bar
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      const params = new URLSearchParams(window.location.search)
+      const raw = params.get('invite')?.trim().toUpperCase()
+      if (raw && /^[A-Z2-9]{6,12}$/.test(raw)) {
+        setPendingInviteCode(raw)
+        setShowAuthModal(true)
+        params.delete('invite')
+        const qs = params.toString()
+        window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`)
+      }
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [])
 
   return (
-    <main className="min-h-dvh bg-[#141414] text-[#F5F3EF]">
+    <main className="min-h-dvh bg-[#0F1115] text-[#F4F6FB]">
       <StudyForgeHero
         brand={{ name: 'StudyForge', href: '#top' }}
         categories={CATEGORIES}
@@ -165,24 +179,37 @@ export default function HomePage() {
         presets={PRESETS}
         defaultPreset="all"
         focusActive={focusActive}
-        onLaunchRoom={(mods) => setEnabledModules(mods)}
+        userLabel={userLabel}
+        onCreateRoom={(mods) => {
+          setSelectedModules(mods)
+          setShowCreateModal(true)
+        }}
         onOpenJoinModal={() => setShowJoinModal(true)}
-        onOpenSecurityModal={() => setShowSecurityModal(true)}
+        onOpenAuthModal={() => setShowAuthModal(true)}
         onSearchQuery={setSearchFilter}
       />
 
       <StudyWorkspace
-        enabledModules={enabledModules}
+        initialModules={selectedModules}
         searchFilter={searchFilter}
+        showCreateModal={showCreateModal}
         showJoinModal={showJoinModal}
-        showSecurityModal={showSecurityModal}
+        showAuthModal={showAuthModal}
+        pendingInviteCode={pendingInviteCode}
+        onCloseCreateModal={() => setShowCreateModal(false)}
         onCloseJoinModal={() => setShowJoinModal(false)}
-        onCloseSecurityModal={() => setShowSecurityModal(false)}
+        onCloseAuthModal={() => setShowAuthModal(false)}
+        onOpenCreateModal={() => setShowCreateModal(true)}
+        onOpenJoinModal={() => setShowJoinModal(true)}
+        onOpenAuthModal={() => setShowAuthModal(true)}
+        onSetPendingInvite={(code) => setPendingInviteCode(code)}
+        onClearPendingInvite={() => setPendingInviteCode(null)}
+        onUserLabelChange={setUserLabel}
         onFocusStateChange={setFocusActive}
       />
 
-      <footer className="border-t border-white/10 px-5 py-6 text-center font-mono text-[11px] text-[#AAA7A3]">
-        StudyForge · Private College Study Platform · Next.js + Supabase RLS + Defense-in-Depth Security (Non-commercial)
+      <footer className="border-t border-white/10 px-5 py-6 text-center font-mono text-[11px] text-[#9AA4B2]">
+        StudyForge · Study Together, Stay Ahead
       </footer>
     </main>
   )

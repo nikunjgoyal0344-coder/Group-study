@@ -1,22 +1,19 @@
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
+import { getSupabasePublicKey, getSupabaseUrl, isSupabaseEnvPresent } from './env'
 
 export function isSupabaseServerConfigured(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL &&
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY &&
-      process.env.NEXT_PUBLIC_DEMO_MODE !== 'true'
-  )
+  return isSupabaseEnvPresent()
 }
 
 export async function createServerSupabaseClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  if (!url || !anonKey) {
-    throw new Error('Supabase environment variables are missing. See .env.example.')
+  const url = getSupabaseUrl()
+  const key = getSupabasePublicKey()
+  if (!url || !key) {
+    throw new Error('Supabase URL or public key is missing.')
   }
   const cookieStore = await cookies()
-  return createServerClient(url, anonKey, {
+  return createServerClient(url, key, {
     cookies: {
       getAll() {
         return cookieStore.getAll()
@@ -27,7 +24,7 @@ export async function createServerSupabaseClient() {
             cookieStore.set(name, value, options)
           )
         } catch {
-          // Called from a Server Component — ignored when middleware refreshes session
+          // Called from a Server Component — ignored when proxy refreshes cookies
         }
       },
     },

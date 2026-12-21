@@ -24,41 +24,6 @@ interface CachedStats {
 const statsCache = new Map<string, CachedStats>()
 const CACHE_TTL_MS = 10 * 60 * 1000
 
-async function maybePersistStats(stats: CachedStats['data']) {
-  if (!isSupabaseServerConfigured() || !isSupabaseAdminConfigured()) return
-  try {
-    const supabase = await createServerSupabaseClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) return
-
-    const admin = createAdminSupabaseClient()
-    await admin.from('external_profiles').upsert(
-      {
-        user_id: user.id,
-        platform: stats.platform,
-        handle: stats.handle,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id,platform' }
-    )
-    await admin.from('coding_stats_snapshots').insert({
-      user_id: user.id,
-      platform: stats.platform,
-      total_solved: stats.totalSolved,
-      easy_solved: stats.easySolved,
-      medium_solved: stats.mediumSolved,
-      hard_solved: stats.hardSolved,
-      rating: stats.rating,
-      streak_days: stats.streakDays,
-      fetched_at: stats.fetchedAt,
-    })
-  } catch {
-    // Non-fatal persistence failure — stats still return cleanly
-  }
-}
-
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) {
     return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 })
@@ -68,9 +33,13 @@ export async function POST(request: Request) {
   const rl = await checkRateLimit(`coding-sync:${ip}`, 15, 60)
   if (!rl.allowed) {
     return NextResponse.json(
-      { error: 'Rate limit exceeded. Sync cooldown is active.' },
+      { error: 'Rate limit exceeded. Wait a minute before syncing again.' },
       { status: 429 }
     )
+  }
+
+  if (!isSupabaseServerConfigured() || !isSupabaseAdminConfigured()) {
+    return NextResponse.json({ error: 'Service not configured yet.' }, { status: 503 })
   }
 
   let body: unknown
@@ -88,26 +57,35 @@ export async function POST(request: Request) {
     )
   }
 
-  const { platform, handle } = parsed.data
-  const cacheKey = `${platform}:${handle.toLowerCase()}`
-  const hit = statsCache.get(cacheKey)
-  if (hit && hit.expiresAt > Date.now()) {
-    return NextResponse.json({ stats: { ...hit.data, source: 'cached' } })
-  }
-
   try {
-    if (platform === 'codeforces') {
+    const supabase = await createServerSupabaseClient()
+    const {
+      data: { user },
+      error: authErr,
+    } = await supabase.auth.getUser()
+    if (authErr || !user) {
+      return NextResponse.json({ error: 'Please sign in to sync coding stats.' }, { status: 401 })
+    }
+
+    const { platform, handle } = parsed.data
+    const cacheKey = `${platform}:${handle.toLowerCase()}`
+    let payload: CachedStats['data']
+    const hit = statsCache.get(cacheKey)
+
+    if (hit && hit.expiresAt > Date.now()) {
+      payload = { ...hit.data, source: 'cached' }
+    } else if (platform === 'codeforces') {
       const infoUrl = new URL('https://codeforces.com/api/user.info')
       infoUrl.searchParams.set('handles', handle)
       const infoRes = await fetch(infoUrl.toString(), { cache: 'no-store' })
       if (!infoRes.ok) {
-        return NextResponse.json({ error: 'Codeforces user not found or API unavailable.' }, { status: 404 })
+        return NextResponse.json({ error: 'Codeforces user not found.' }, { status: 404 })
       }
       const infoJson = (await infoRes.json()) as {
         result?: Array<{ handle: string; rating?: number }>
       }
-      const user = infoJson.result?.[0]
-      if (!user) {
+      const cfUser = infoJson.result?.[0]
+      if (!cfUser) {
         return NextResponse.json({ error: 'Codeforces handle not found.' }, { status: 404 })
       }
 
@@ -143,88 +121,101 @@ export async function POST(request: Request) {
         }
       }
 
-      const payload = {
-        platform: 'codeforces' as const,
-        handle: user.handle,
+      payload = {
+        platform: 'codeforces',
+        handle: cfUser.handle,
         totalSolved,
         easySolved,
         mediumSolved,
         hardSolved,
-        rating: user.rating ?? 0,
+        rating: cfUser.rating ?? 0,
         streakDays: 0,
         fetchedAt: new Date().toISOString(),
-        source: 'live' as const,
+        source: 'live',
       }
       statsCache.set(cacheKey, { data: payload, expiresAt: Date.now() + CACHE_TTL_MS })
-      await maybePersistStats(payload)
-      return NextResponse.json({ stats: payload })
-    }
-
-    const query = `
-      query getUserProfile($username: String!) {
-        matchedUser(username: $username) {
-          username
-          submitStats: submitStatsGlobal {
-            acSubmissionNum { difficulty count }
+    } else {
+      const query = `
+        query getUserProfile($username: String!) {
+          matchedUser(username: $username) {
+            username
+            submitStats: submitStatsGlobal {
+              acSubmissionNum { difficulty count }
+            }
+            userCalendar { streak }
           }
-          userCalendar { streak }
+          userContestRanking(username: $username) { rating }
         }
-        userContestRanking(username: $username) { rating }
+      `
+      const lcRes = await fetch('https://leetcode.com/graphql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Referer: 'https://leetcode.com' },
+        body: JSON.stringify({ query, variables: { username: handle } }),
+        cache: 'no-store',
+      })
+      if (!lcRes.ok) {
+        return NextResponse.json(
+          { error: 'LeetCode is temporarily unavailable. Try again shortly.' },
+          { status: 502 }
+        )
       }
-    `
-    const lcRes = await fetch('https://leetcode.com/graphql', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Referer: 'https://leetcode.com' },
-      body: JSON.stringify({ query, variables: { username: handle } }),
-      cache: 'no-store',
+      const lcJson = (await lcRes.json()) as {
+        data?: {
+          matchedUser?: {
+            username: string
+            submitStats?: { acSubmissionNum?: Array<{ difficulty: string; count: number }> }
+            userCalendar?: { streak?: number }
+          } | null
+          userContestRanking?: { rating?: number } | null
+        }
+      }
+      const matched = lcJson.data?.matchedUser
+      if (!matched) {
+        return NextResponse.json({ error: `LeetCode handle "${handle}" not found.` }, { status: 404 })
+      }
+      const buckets = new Map<string, number>()
+      for (const row of matched.submitStats?.acSubmissionNum ?? []) {
+        buckets.set(row.difficulty, row.count)
+      }
+      payload = {
+        platform: 'leetcode',
+        handle: matched.username,
+        totalSolved: buckets.get('All') ?? 0,
+        easySolved: buckets.get('Easy') ?? 0,
+        mediumSolved: buckets.get('Medium') ?? 0,
+        hardSolved: buckets.get('Hard') ?? 0,
+        rating: Math.round(lcJson.data?.userContestRanking?.rating ?? 0),
+        streakDays: matched.userCalendar?.streak ?? 0,
+        fetchedAt: new Date().toISOString(),
+        source: 'live',
+      }
+      statsCache.set(cacheKey, { data: payload, expiresAt: Date.now() + CACHE_TTL_MS })
+    }
+
+    const admin = createAdminSupabaseClient()
+    await admin.from('external_profiles').upsert(
+      {
+        user_id: user.id,
+        platform: payload.platform,
+        handle: payload.handle,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,platform' }
+    )
+    await admin.from('coding_stats_snapshots').insert({
+      user_id: user.id,
+      platform: payload.platform,
+      total_solved: payload.totalSolved,
+      easy_solved: payload.easySolved,
+      medium_solved: payload.mediumSolved,
+      hard_solved: payload.hardSolved,
+      rating: payload.rating,
+      streak_days: payload.streakDays,
+      fetched_at: payload.fetchedAt,
     })
-    if (!lcRes.ok) {
-      return NextResponse.json(
-        { error: 'LeetCode upstream rate-limited or unavailable. Try again shortly.' },
-        { status: 502 }
-      )
-    }
 
-    const lcJson = (await lcRes.json()) as {
-      data?: {
-        matchedUser?: {
-          username: string
-          submitStats?: { acSubmissionNum?: Array<{ difficulty: string; count: number }> }
-          userCalendar?: { streak?: number }
-        } | null
-        userContestRanking?: { rating?: number } | null
-      }
-    }
-
-    const matched = lcJson.data?.matchedUser
-    if (!matched) {
-      return NextResponse.json({ error: `LeetCode handle "${handle}" not found.` }, { status: 404 })
-    }
-
-    const buckets = new Map<string, number>()
-    for (const row of matched.submitStats?.acSubmissionNum ?? []) {
-      buckets.set(row.difficulty, row.count)
-    }
-
-    const payload = {
-      platform: 'leetcode' as const,
-      handle: matched.username,
-      totalSolved: buckets.get('All') ?? 0,
-      easySolved: buckets.get('Easy') ?? 0,
-      mediumSolved: buckets.get('Medium') ?? 0,
-      hardSolved: buckets.get('Hard') ?? 0,
-      rating: Math.round(lcJson.data?.userContestRanking?.rating ?? 0),
-      streakDays: matched.userCalendar?.streak ?? 0,
-      fetchedAt: new Date().toISOString(),
-      source: 'live' as const,
-    }
-    statsCache.set(cacheKey, { data: payload, expiresAt: Date.now() + CACHE_TTL_MS })
-    await maybePersistStats(payload)
     return NextResponse.json({ stats: payload })
   } catch {
-    return NextResponse.json(
-      { error: 'Could not reach coding platform right now.' },
-      { status: 502 }
-    )
+    return NextResponse.json({ error: 'Unable to sync stats right now.' }, { status: 502 })
   }
 }

@@ -1,18 +1,15 @@
 import { createBrowserClient } from '@supabase/ssr'
+import { getSupabasePublicKey, getSupabaseUrl, isSupabaseEnvPresent } from './env'
 
 export function isSupabaseConfigured(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL &&
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY &&
-      process.env.NEXT_PUBLIC_DEMO_MODE !== 'true'
-  )
+  return isSupabaseEnvPresent()
 }
 
 export function createClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  if (!url || !anonKey) {
-    throw new Error('Supabase environment variables are missing. See .env.example.')
+  const url = getSupabaseUrl()
+  const key = getSupabasePublicKey()
+  if (!url || !key) {
+    throw new Error('Supabase URL or public key is missing.')
   }
-  return createBrowserClient(url, anonKey)
+  return createBrowserClient(url, key)
 }

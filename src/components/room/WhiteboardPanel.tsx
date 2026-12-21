@@ -1,46 +1,24 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import {
-  Circle,
-  Download,
-  Eraser,
-  Minus,
-  PenTool,
-  Square,
-  Trash2,
-  Undo2,
-} from 'lucide-react'
+import { Circle, Download, Eraser, Minus, PenTool, Square, Trash2, Undo2 } from 'lucide-react'
 import type { WhiteboardStroke } from '@/lib/types'
-import { whiteboardSceneSchema } from '@/lib/security/validation'
 
-const COLORS = ['#FF814D', '#F5F3EF', '#38BDF8', '#34D399', '#FBBF24', '#A78BFA']
-const STORAGE_KEY = 'studyforge-whiteboard-v1'
+const COLORS = ['#38BDF8', '#F4F6FB', '#34D399', '#FBBF24', '#A78BFA', '#F472B6']
 
-export function WhiteboardPanel() {
+interface Props {
+  strokes: WhiteboardStroke[]
+  onStrokesChange: (next: WhiteboardStroke[]) => void
+}
+
+export function WhiteboardPanel({ strokes, onStrokesChange }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [tool, setTool] = useState<'pen' | 'line' | 'rect' | 'circle' | 'eraser'>('pen')
-  const [color, setColor] = useState('#FF814D')
+  const [color, setColor] = useState('#38BDF8')
   const [size, setSize] = useState(3)
-  const [strokes, setStrokes] = useState<WhiteboardStroke[]>([])
-  const activeStroke = useRef<WhiteboardStroke | null>(null)
+  const [draftStroke, setDraftStroke] = useState<WhiteboardStroke | null>(null)
+  const drawingRef = useRef<WhiteboardStroke | null>(null)
 
-  // Hydrate safely with Zod validation after mount (prevents SSR mismatch & cascading effect render)
-  useEffect(() => {
-    const raf = requestAnimationFrame(() => {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY)
-        if (!raw) return
-        const parsed = whiteboardSceneSchema.safeParse(JSON.parse(raw))
-        if (parsed.success) setStrokes(parsed.data.strokes)
-      } catch {
-        // Ignore corrupt local scene
-      }
-    })
-    return () => cancelAnimationFrame(raf)
-  }, [])
-
-  // Redraw canvas whenever strokes change
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
@@ -48,11 +26,10 @@ export function WhiteboardPanel() {
     if (!ctx) return
 
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.fillStyle = '#141414'
+    ctx.fillStyle = '#0F1115'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
 
-    // Subtle dot grid
-    ctx.fillStyle = 'rgba(255,255,255,0.06)'
+    ctx.fillStyle = 'rgba(148,163,184,0.12)'
     for (let x = 24; x < canvas.width; x += 28) {
       for (let y = 24; y < canvas.height; y += 28) {
         ctx.fillRect(x, y, 1.5, 1.5)
@@ -62,7 +39,7 @@ export function WhiteboardPanel() {
     const drawStroke = (s: WhiteboardStroke) => {
       if (s.points.length === 0) return
       ctx.save()
-      ctx.strokeStyle = s.tool === 'eraser' ? '#141414' : s.color
+      ctx.strokeStyle = s.tool === 'eraser' ? '#0F1115' : s.color
       ctx.lineWidth = s.tool === 'eraser' ? s.size * 5 : s.size
       ctx.lineCap = 'round'
       ctx.lineJoin = 'round'
@@ -89,14 +66,8 @@ export function WhiteboardPanel() {
     }
 
     strokes.forEach(drawStroke)
-    if (activeStroke.current) drawStroke(activeStroke.current)
-
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ strokes }))
-    } catch {
-      // Storage full
-    }
-  }, [strokes])
+    if (draftStroke) drawStroke(draftStroke)
+  }, [strokes, draftStroke])
 
   const getPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current!
@@ -109,45 +80,45 @@ export function WhiteboardPanel() {
 
   const handleDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId)
-    const pt = getPoint(e)
-    activeStroke.current = {
+    const next: WhiteboardStroke = {
       id: `s-${Date.now()}`,
       tool,
       color,
       size,
-      points: [pt],
+      points: [getPoint(e)],
     }
+    drawingRef.current = next
+    setDraftStroke(next)
   }
 
   const handleMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!activeStroke.current) return
+    if (!drawingRef.current) return
     const pt = getPoint(e)
-    if (activeStroke.current.points.length < 490) {
-      activeStroke.current = {
-        ...activeStroke.current,
-        points:
-          activeStroke.current.tool === 'pen' || activeStroke.current.tool === 'eraser'
-            ? [...activeStroke.current.points, pt]
-            : [activeStroke.current.points[0], pt],
-      }
-      // Trigger live repaint
-      setStrokes((prev) => [...prev])
+    if (drawingRef.current.points.length >= 490) return
+    const next: WhiteboardStroke = {
+      ...drawingRef.current,
+      points:
+        drawingRef.current.tool === 'pen' || drawingRef.current.tool === 'eraser'
+          ? [...drawingRef.current.points, pt]
+          : [drawingRef.current.points[0], pt],
     }
+    drawingRef.current = next
+    setDraftStroke(next)
   }
 
   const handleUp = () => {
-    if (!activeStroke.current) return
-    const finished = activeStroke.current
-    activeStroke.current = null
-    setStrokes((prev) => [...prev.slice(-399), finished])
+    if (!drawingRef.current) return
+    const finished = drawingRef.current
+    drawingRef.current = null
+    setDraftStroke(null)
+    onStrokesChange([...strokes.slice(-399), finished])
   }
 
   const handleExport = () => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const url = canvas.toDataURL('image/png')
     const a = document.createElement('a')
-    a.href = url
+    a.href = canvas.toDataURL('image/png')
     a.download = 'studyforge-whiteboard.png'
     a.click()
   }
@@ -172,8 +143,8 @@ export function WhiteboardPanel() {
               title={label}
               className={`sf-focus inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                 tool === id
-                  ? 'border-[#FF814D] bg-[#FF814D] text-[#141414]'
-                  : 'border-white/15 bg-[#141414] text-[#F5F3EF] hover:border-white/30'
+                  ? 'border-[#38BDF8] bg-[#38BDF8] text-[#08121F]'
+                  : 'border-white/15 bg-[#0F1115] text-[#F4F6FB] hover:border-white/30'
               }`}
             >
               <Icon className="size-3.5" />
@@ -204,37 +175,36 @@ export function WhiteboardPanel() {
             value={size}
             onChange={(e) => setSize(Number(e.target.value))}
             aria-label="Brush size"
-            className="w-16 accent-[#FF814D]"
+            className="w-16 accent-[#38BDF8]"
           />
           <button
             type="button"
-            onClick={() => setStrokes((prev) => prev.slice(0, -1))}
+            onClick={() => onStrokesChange(strokes.slice(0, -1))}
             title="Undo"
-            className="sf-focus grid size-8 cursor-pointer place-items-center rounded-lg border border-white/15 text-[#AAA7A3] hover:text-white"
+            className="sf-focus grid size-8 cursor-pointer place-items-center rounded-lg border border-white/15 text-[#9AA4B2] hover:text-white"
           >
             <Undo2 className="size-3.5" />
           </button>
           <button
             type="button"
-            onClick={() => setStrokes([])}
+            onClick={() => onStrokesChange([])}
             title="Clear canvas"
-            className="sf-focus grid size-8 cursor-pointer place-items-center rounded-lg border border-white/15 text-[#AAA7A3] hover:border-red-500/40 hover:text-red-400"
+            className="sf-focus grid size-8 cursor-pointer place-items-center rounded-lg border border-white/15 text-[#9AA4B2] hover:border-red-500/40 hover:text-red-400"
           >
             <Trash2 className="size-3.5" />
           </button>
           <button
             type="button"
             onClick={handleExport}
-            title="Download PNG (no SVG XSS)"
-            className="sf-focus inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#FF814D] px-3 py-1.5 text-xs font-bold text-[#141414]"
+            className="sf-focus inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#38BDF8] px-3 py-1.5 text-xs font-bold text-[#08121F]"
           >
             <Download className="size-3.5" />
-            PNG
+            Save PNG
           </button>
         </div>
       </div>
 
-      <div className="relative bg-[#141414] p-2">
+      <div className="bg-[#0F1115] p-2">
         <canvas
           ref={canvasRef}
           width={1120}
@@ -245,9 +215,6 @@ export function WhiteboardPanel() {
           onPointerCancel={handleUp}
           className="h-[340px] w-full cursor-crosshair touch-none rounded-[12px] border border-white/10 sm:h-[420px]"
         />
-        <p className="mt-2 px-2 font-mono text-[10px] text-[#AAA7A3]">
-          Sketch graphs, DP tables, or ER diagrams · Zod-validated JSON ({strokes.length}/400 strokes) · Exports as safe PNG (no raw SVG XSS) · Supabase Realtime sync ready.
-        </p>
       </div>
     </div>
   )

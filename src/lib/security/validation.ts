@@ -4,7 +4,13 @@ import { z } from 'zod'
 export function sanitizeHref(raw: string | undefined | null): string {
   if (!raw) return '#'
   const trimmed = raw.trim()
-  if (trimmed === '#' || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) {
+  if (
+    trimmed === '#' ||
+    (trimmed.startsWith('/') &&
+      !trimmed.startsWith('//') &&
+      !trimmed.startsWith('/\\') &&
+      !/[\r\n\\]/.test(trimmed))
+  ) {
     return trimmed
   }
   if (trimmed.startsWith('#')) return trimmed

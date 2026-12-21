@@ -1,10 +1,10 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextRequest, NextResponse } from 'next/server'
+import { getSupabasePublicKey, getSupabaseUrl } from '@/lib/supabase/env'
 
 /**
  * Next.js 16 proxy (formerly middleware).
- * 1. Generates a per-request Content-Security-Policy (CSP) nonce & security headers.
- * 2. Refreshes Supabase SSR auth cookies when live Supabase env vars are configured.
+ * Generates a per-request CSP nonce, security headers, and refreshes Supabase SSR cookies.
  */
 export async function proxy(request: NextRequest) {
   const nonceBytes = new Uint8Array(16)
@@ -35,14 +35,12 @@ export async function proxy(request: NextRequest) {
     request: { headers: requestHeaders },
   })
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  const liveSupabase =
-    Boolean(supabaseUrl && supabaseAnonKey) && process.env.NEXT_PUBLIC_DEMO_MODE !== 'true'
+  const supabaseUrl = getSupabaseUrl()
+  const supabaseKey = getSupabasePublicKey()
 
-  if (liveSupabase && supabaseUrl && supabaseAnonKey) {
+  if (supabaseUrl && supabaseKey) {
     try {
-      const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+      const supabase = createServerClient(supabaseUrl, supabaseKey, {
         cookies: {
           getAll() {
             return request.cookies.getAll()
@@ -58,10 +56,9 @@ export async function proxy(request: NextRequest) {
           },
         },
       })
-      // Refresh session token if expiring (never throws if logged out)
       await supabase.auth.getUser()
     } catch {
-      // Proceed safely even if Supabase is temporarily unreachable
+      // Keep request flowing safely if upstream auth refresh is temporarily unavailable
     }
   }
 

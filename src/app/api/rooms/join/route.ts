@@ -11,14 +11,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 })
   }
 
-  // Tight rate limit to prevent invite-code brute force
   const ip = getClientIp(request)
   const rl = await checkRateLimit(`room-join:${ip}`, 5, 60)
   if (!rl.allowed) {
     return NextResponse.json(
-      { error: 'Too many join attempts. Please wait a minute before trying again.' },
+      { error: 'Too many join attempts. Please wait a minute.' },
       { status: 429 }
     )
+  }
+
+  if (!isSupabaseServerConfigured() || !isSupabaseAdminConfigured()) {
+    return NextResponse.json({ error: 'Service not configured yet.' }, { status: 503 })
   }
 
   let body: unknown
@@ -36,13 +39,6 @@ export async function POST(request: Request) {
     )
   }
 
-  if (!isSupabaseServerConfigured() || !isSupabaseAdminConfigured()) {
-    return NextResponse.json(
-      { error: 'Live room joining requires Supabase configured in .env.local.' },
-      { status: 503 }
-    )
-  }
-
   try {
     const supabase = await createServerSupabaseClient()
     const {
@@ -50,7 +46,7 @@ export async function POST(request: Request) {
       error: authErr,
     } = await supabase.auth.getUser()
     if (authErr || !user) {
-      return NextResponse.json({ error: 'Please sign in first to join a room.' }, { status: 401 })
+      return NextResponse.json({ error: 'Please sign in to join a room.' }, { status: 401 })
     }
 
     const admin = createAdminSupabaseClient()
@@ -63,43 +59,42 @@ export async function POST(request: Request) {
       .maybeSingle()
 
     if (roomErr || !room) {
-      return NextResponse.json({ error: 'Invalid invite code.' }, { status: 404 })
+      return NextResponse.json({ error: 'Invite code not found.' }, { status: 404 })
     }
 
     if (new Date(room.invite_expires_at).getTime() < Date.now()) {
       return NextResponse.json({ error: 'This invite code has expired.' }, { status: 410 })
     }
 
-    // Ensure profile exists
     await admin.from('profiles').upsert(
       {
         id: user.id,
         display_name:
-          (typeof user.user_metadata?.display_name === 'string' && user.user_metadata.display_name.slice(0, 50)) ||
+          (typeof user.user_metadata?.display_name === 'string' &&
+            user.user_metadata.display_name.slice(0, 50)) ||
           user.email?.split('@')[0]?.slice(0, 50) ||
           'Student',
       },
       { onConflict: 'id' }
     )
 
+    // ignoreDuplicates keeps an existing owner/admin from being downgraded to member
     await admin
       .from('room_members')
       .upsert(
         { room_id: room.id, user_id: user.id, role: 'member' },
-        { onConflict: 'room_id,user_id' }
+        { onConflict: 'room_id,user_id', ignoreDuplicates: true }
       )
 
     await admin.from('audit_logs').insert({
       room_id: room.id,
       actor_id: user.id,
       action: 'ROOM_JOINED',
-      details: 'Joined room via verified expiring invite code',
+      details: 'Joined room using invite code',
     })
 
-    return NextResponse.json({
-      room: { id: room.id, name: room.name },
-    })
+    return NextResponse.json({ room: { id: room.id, name: room.name } })
   } catch {
-    return NextResponse.json({ error: 'Database error while joining room.' }, { status: 500 })
+    return NextResponse.json({ error: 'Unable to join room right now.' }, { status: 500 })
   }
 }

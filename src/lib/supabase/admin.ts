@@ -1,32 +1,24 @@
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
+import { getSupabaseServiceKey, getSupabaseUrl, isSupabaseAdminEnvPresent } from './env'
 
 /**
- * Server-only Supabase admin client using SUPABASE_SERVICE_ROLE_KEY.
- * Use ONLY after verifying the caller's session + room authorization in API routes.
- * Never import this module into any Client Component.
+ * Server-only Supabase admin client.
+ * Use ONLY after verifying the caller's session + room membership in API routes.
  */
 export function isSupabaseAdminConfigured(): boolean {
-  return Boolean(
-    typeof window === 'undefined' &&
-      process.env.NEXT_PUBLIC_SUPABASE_URL &&
-      process.env.SUPABASE_SERVICE_ROLE_KEY &&
-      process.env.NEXT_PUBLIC_DEMO_MODE !== 'true'
-  )
+  return isSupabaseAdminEnvPresent()
 }
 
 export function createAdminSupabaseClient() {
   if (typeof window !== 'undefined') {
     throw new Error('createAdminSupabaseClient must never run in the browser.')
   }
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  const url = getSupabaseUrl()
+  const serviceKey = getSupabaseServiceKey()
   if (!url || !serviceKey) {
-    throw new Error('SUPABASE_SERVICE_ROLE_KEY or NEXT_PUBLIC_SUPABASE_URL is missing.')
+    throw new Error('Supabase service key or URL is missing.')
   }
   return createSupabaseClient(url, serviceKey, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-    },
+    auth: { persistSession: false, autoRefreshToken: false },
   })
 }

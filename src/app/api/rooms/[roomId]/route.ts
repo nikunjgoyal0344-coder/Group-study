@@ -13,7 +13,7 @@ export async function GET(
     return NextResponse.json({ error: 'Invalid room ID.' }, { status: 400 })
   }
   if (!isSupabaseServerConfigured()) {
-    return NextResponse.json({ error: 'Supabase not configured.' }, { status: 503 })
+    return NextResponse.json({ error: 'Service unavailable.' }, { status: 503 })
   }
 
   try {
@@ -147,14 +147,14 @@ export async function GET(
         id: row.user_id,
         displayName: row.user_id === user.id ? `${name} (You)` : name,
         initials,
-        avatarColor: prof?.avatar_color ?? '#FF814D',
+        avatarColor: prof?.avatar_color ?? '#38BDF8',
         role: row.role as StudyMember['role'],
         streakDays: streak?.current_streak ?? 0,
         longestStreak: streak?.longest_streak ?? 0,
         focusMinutesWeek: 0,
         completedGoalCount,
         totalGoalCount: totalGoals,
-        badges: badgeMap.get(row.user_id) ?? ['New Member'],
+        badges: badgeMap.get(row.user_id) ?? [],
         isFocusing: false,
         coding: {
           leetcode: lcStat
@@ -195,7 +195,7 @@ export async function GET(
       id: room.id,
       name: room.name,
       description: room.description ?? '',
-      inviteCode: 'HASHED-AT-REST',
+      inviteCode: '',
       inviteExpiresAt: room.invite_expires_at,
       enabledModules: (room.enabled_modules ?? []) as ModuleId[],
       currentUserId: user.id,
@@ -242,7 +242,7 @@ export async function GET(
           id: msg.id,
           userId: msg.user_id,
           authorName: author?.displayName ?? 'Student',
-          authorColor: author?.avatarColor ?? '#FF814D',
+          authorColor: author?.avatarColor ?? '#38BDF8',
           kind: msg.kind as StudyRoomData['messages'][number]['kind'],
           content: msg.content,
           createdAt: msg.created_at,

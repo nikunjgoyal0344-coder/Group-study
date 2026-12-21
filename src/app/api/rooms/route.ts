@@ -8,7 +8,7 @@ import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supa
 
 export async function GET() {
   if (!isSupabaseServerConfigured()) {
-    return NextResponse.json({ mode: 'demo', rooms: [] })
+    return NextResponse.json({ error: 'Service not configured yet.' }, { status: 503 })
   }
 
   try {
@@ -18,10 +18,9 @@ export async function GET() {
       error: authErr,
     } = await supabase.auth.getUser()
     if (authErr || !user) {
-      return NextResponse.json({ error: 'Authentication required.' }, { status: 401 })
+      return NextResponse.json({ error: 'Please sign in to view your rooms.' }, { status: 401 })
     }
 
-    // RLS ensures only rooms this user belongs to are returned
     const { data, error } = await supabase
       .from('rooms')
       .select('id, name, description, enabled_modules, invite_expires_at, created_at')
@@ -32,7 +31,6 @@ export async function GET() {
     }
 
     return NextResponse.json({
-      mode: 'live',
       rooms: (data ?? []).map((r) => ({
         id: r.id,
         name: r.name,
@@ -60,6 +58,13 @@ export async function POST(request: Request) {
     )
   }
 
+  if (!isSupabaseServerConfigured() || !isSupabaseAdminConfigured()) {
+    return NextResponse.json(
+      { error: 'Service is temporarily unavailable.' },
+      { status: 503 }
+    )
+  }
+
   let body: unknown
   try {
     body = await request.json()
@@ -75,25 +80,6 @@ export async function POST(request: Request) {
     )
   }
 
-  const inviteCode = generateInviteCode(8)
-  const inviteCodeHash = sha256Hex(inviteCode)
-  const expiresAt = new Date(Date.now() + parsed.data.inviteExpiresHours * 3600 * 1000).toISOString()
-
-  if (!isSupabaseServerConfigured() || !isSupabaseAdminConfigured()) {
-    return NextResponse.json({
-      mode: 'demo',
-      room: {
-        id: `room-${inviteCode.toLowerCase()}`,
-        name: parsed.data.name,
-        description: parsed.data.description,
-        enabledModules: parsed.data.enabledModules,
-        inviteCode,
-        inviteCodeHashPreview: inviteCodeHash.slice(0, 12),
-        inviteExpiresAt: expiresAt,
-      },
-    })
-  }
-
   try {
     const supabase = await createServerSupabaseClient()
     const {
@@ -101,17 +87,23 @@ export async function POST(request: Request) {
       error: authErr,
     } = await supabase.auth.getUser()
     if (authErr || !user) {
-      return NextResponse.json({ error: 'Sign in required to create a room.' }, { status: 401 })
+      return NextResponse.json({ error: 'Please sign in to create a room.' }, { status: 401 })
     }
+
+    const inviteCode = generateInviteCode(8)
+    const inviteCodeHash = sha256Hex(inviteCode)
+    const expiresAt = new Date(
+      Date.now() + parsed.data.inviteExpiresHours * 3600 * 1000
+    ).toISOString()
 
     const admin = createAdminSupabaseClient()
 
-    // Ensure profile exists
     await admin.from('profiles').upsert(
       {
         id: user.id,
         display_name:
-          (typeof user.user_metadata?.display_name === 'string' && user.user_metadata.display_name.slice(0, 50)) ||
+          (typeof user.user_metadata?.display_name === 'string' &&
+            user.user_metadata.display_name.slice(0, 50)) ||
           user.email?.split('@')[0]?.slice(0, 50) ||
           'Student',
       },
@@ -132,14 +124,18 @@ export async function POST(request: Request) {
       .single()
 
     if (roomErr || !roomRow) {
-      return NextResponse.json({ error: 'Could not persist room.' }, { status: 500 })
+      return NextResponse.json({ error: 'Could not create room.' }, { status: 500 })
     }
 
-    await admin.from('room_members').insert({
+    const { error: memberErr } = await admin.from('room_members').insert({
       room_id: roomRow.id,
       user_id: user.id,
       role: 'owner',
     })
+    if (memberErr) {
+      await admin.from('rooms').delete().eq('id', roomRow.id)
+      return NextResponse.json({ error: 'Could not create room.' }, { status: 500 })
+    }
 
     await admin.from('focus_sessions').upsert({
       room_id: roomRow.id,
@@ -165,18 +161,16 @@ export async function POST(request: Request) {
     })
 
     return NextResponse.json({
-      mode: 'live',
       room: {
         id: roomRow.id,
         name: roomRow.name,
         description: roomRow.description,
         enabledModules: roomRow.enabled_modules,
         inviteCode,
-        inviteCodeHashPreview: inviteCodeHash.slice(0, 12),
         inviteExpiresAt: roomRow.invite_expires_at,
       },
     })
   } catch {
-    return NextResponse.json({ error: 'Database error while creating room.' }, { status: 500 })
+    return NextResponse.json({ error: 'Unable to create room right now.' }, { status: 500 })
   }
 }

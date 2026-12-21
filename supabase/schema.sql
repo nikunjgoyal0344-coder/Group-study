@@ -378,5 +378,48 @@ grant select on public.streaks to authenticated;
 grant select on public.badges to authenticated;
 grant select, insert on public.audit_logs to authenticated;
 
--- Realtime publication (enable for live chat, focus sessions, checklists, whiteboards)
--- alter publication supabase_realtime add table public.messages, public.focus_sessions, public.video_progress, public.whiteboards;
+-- Auto-create profile row on Supabase Auth sign-up (never copies email into public schema)
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  raw_name text;
+  safe_name text;
+begin
+  raw_name := coalesce(
+    new.raw_user_meta_data ->> 'display_name',
+    new.raw_user_meta_data ->> 'full_name',
+    split_part(coalesce(new.email, 'student'), '@', 1)
+  );
+  safe_name := left(regexp_replace(trim(raw_name), '[^a-zA-Z0-9 _.-]', '', 'g'), 50);
+  if char_length(safe_name) < 2 then
+    safe_name := 'Student';
+  end if;
+  insert into public.profiles (id, display_name)
+  values (new.id, safe_name)
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- Idempotently enable Supabase Realtime for live chat, focus timer, checklists, and whiteboard
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['messages', 'focus_sessions', 'video_progress', 'whiteboards'] loop
+    begin
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    exception
+      when duplicate_object then null;
+    end;
+  end loop;
+end $$;

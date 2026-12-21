@@ -6,6 +6,78 @@ import {
   parseYouTubePlaylistId,
   playlistImportSchema,
 } from '@/lib/security/validation'
+import { createServerSupabaseClient, isSupabaseServerConfigured } from '@/lib/supabase/server'
+import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin'
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+async function maybePersistPlaylist(
+  roomId: string | undefined,
+  playlist: {
+    youtubePlaylistId: string
+    title: string
+    channelTitle: string
+    items: Array<{
+      youtubeVideoId: string
+      position: number
+      title: string
+      durationSec: number
+      thumbnailUrl: string
+    }>
+  }
+) {
+  if (!roomId || !UUID_RE.test(roomId)) return null
+  if (!isSupabaseServerConfigured() || !isSupabaseAdminConfigured()) return null
+
+  const supabase = await createServerSupabaseClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  if (!user) return null
+
+  // Confirm caller belongs to the target room under RLS
+  const { data: membership } = await supabase
+    .from('room_members')
+    .select('user_id')
+    .eq('room_id', roomId)
+    .eq('user_id', user.id)
+    .maybeSingle()
+  if (!membership) return null
+
+  const admin = createAdminSupabaseClient()
+  const { data: plRow } = await admin
+    .from('playlists')
+    .upsert(
+      {
+        room_id: roomId,
+        youtube_playlist_id: playlist.youtubePlaylistId,
+        title: playlist.title,
+        channel_title: playlist.channelTitle,
+        added_by: user.id,
+      },
+      { onConflict: 'room_id,youtube_playlist_id' }
+    )
+    .select('id')
+    .single()
+
+  if (!plRow) return null
+
+  await admin.from('playlist_items').delete().eq('playlist_id', plRow.id)
+  if (playlist.items.length > 0) {
+    await admin.from('playlist_items').insert(
+      playlist.items.map((item) => ({
+        playlist_id: plRow.id,
+        youtube_video_id: item.youtubeVideoId,
+        position: item.position,
+        title: item.title,
+        duration_sec: item.durationSec,
+        thumbnail_url: item.thumbnailUrl,
+      }))
+    )
+  }
+
+  return plRow.id
+}
 
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) {
@@ -28,6 +100,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 })
   }
 
+  const rawRoomId =
+    body && typeof body === 'object' && 'roomId' in body && typeof (body as { roomId?: unknown }).roomId === 'string'
+      ? (body as { roomId: string }).roomId
+      : undefined
+
   const parsed = playlistImportSchema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json(
@@ -46,50 +123,51 @@ export async function POST(request: Request) {
 
   const apiKey = process.env.YOUTUBE_API_KEY
   if (!apiKey) {
-    // Graceful Demo Fallback when no API key is configured yet
+    const sample = {
+      youtubePlaylistId: playlistId,
+      title: `Imported Playlist (${playlistId.slice(0, 12)}...)`,
+      channelTitle: 'Demo Channel (connect YOUTUBE_API_KEY for live import)',
+      items: [
+        {
+          youtubeVideoId: 'demoVid01A',
+          position: 1,
+          title: 'Lecture 01 — Problem Statement & Fundamentals',
+          durationSec: 1260,
+          thumbnailUrl: '',
+        },
+        {
+          youtubeVideoId: 'demoVid02B',
+          position: 2,
+          title: 'Lecture 02 — Core Patterns & Dry Run',
+          durationSec: 1620,
+          thumbnailUrl: '',
+        },
+        {
+          youtubeVideoId: 'demoVid03C',
+          position: 3,
+          title: 'Lecture 03 — Complexity Analysis & Practice Set',
+          durationSec: 1480,
+          thumbnailUrl: '',
+        },
+        {
+          youtubeVideoId: 'demoVid04D',
+          position: 4,
+          title: 'Lecture 04 — Edge Cases & Optimization Tricks',
+          durationSec: 1840,
+          thumbnailUrl: '',
+        },
+      ],
+    }
+    const persistedId = await maybePersistPlaylist(rawRoomId, sample)
     return NextResponse.json({
       source: 'demo',
+      persistedId,
       note: 'YOUTUBE_API_KEY is not set in .env.local — returning a sample checklist so you can test the flow immediately.',
-      playlist: {
-        youtubePlaylistId: playlistId,
-        title: `Imported Playlist (${playlistId.slice(0, 12)}...)`,
-        channelTitle: 'Demo Channel (connect YOUTUBE_API_KEY for live import)',
-        items: [
-          {
-            youtubeVideoId: 'demoVid01A',
-            position: 1,
-            title: 'Lecture 01 — Problem Statement & Fundamentals',
-            durationSec: 1260,
-            thumbnailUrl: '',
-          },
-          {
-            youtubeVideoId: 'demoVid02B',
-            position: 2,
-            title: 'Lecture 02 — Core Patterns & Dry Run',
-            durationSec: 1620,
-            thumbnailUrl: '',
-          },
-          {
-            youtubeVideoId: 'demoVid03C',
-            position: 3,
-            title: 'Lecture 03 — Complexity Analysis & Practice Set',
-            durationSec: 1480,
-            thumbnailUrl: '',
-          },
-          {
-            youtubeVideoId: 'demoVid04D',
-            position: 4,
-            title: 'Lecture 04 — Edge Cases & Optimization Tricks',
-            durationSec: 1840,
-            thumbnailUrl: '',
-          },
-        ],
-      },
+      playlist: sample,
     })
   }
 
   try {
-    // Fetch playlist metadata from official YouTube Data API v3 (fixed host — SSRF-safe)
     const metaUrl = new URL('https://www.googleapis.com/youtube/v3/playlists')
     metaUrl.searchParams.set('part', 'snippet')
     metaUrl.searchParams.set('id', playlistId)
@@ -107,7 +185,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Playlist not found or is private.' }, { status: 404 })
     }
 
-    // Fetch up to 50 playlist items
     const itemsUrl = new URL('https://www.googleapis.com/youtube/v3/playlistItems')
     itemsUrl.searchParams.set('part', 'snippet,contentDetails')
     itemsUrl.searchParams.set('maxResults', '50')
@@ -133,7 +210,6 @@ export async function POST(request: Request) {
       (i) => i.contentDetails?.videoId && i.snippet?.title !== 'Private video' && i.snippet?.title !== 'Deleted video'
     )
 
-    // Batch fetch video durations
     const videoIds = rawItems.map((i) => i.contentDetails!.videoId!).slice(0, 50)
     const durationMap = new Map<string, number>()
 
@@ -156,24 +232,24 @@ export async function POST(request: Request) {
       }
     }
 
-    return NextResponse.json({
-      source: 'live',
-      playlist: {
-        youtubePlaylistId: playlistId,
-        title: (meta.title ?? 'Untitled Playlist').slice(0, 200),
-        channelTitle: (meta.channelTitle ?? '').slice(0, 120),
-        items: rawItems.map((item, idx) => {
-          const vid = item.contentDetails!.videoId!
-          return {
-            youtubeVideoId: vid,
-            position: (item.snippet?.position ?? idx) + 1,
-            title: (item.snippet?.title ?? `Video ${idx + 1}`).slice(0, 240),
-            durationSec: durationMap.get(vid) ?? 0,
-            thumbnailUrl: item.snippet?.thumbnails?.medium?.url ?? item.snippet?.thumbnails?.default?.url ?? '',
-          }
-        }),
-      },
-    })
+    const playlist = {
+      youtubePlaylistId: playlistId,
+      title: (meta.title ?? 'Untitled Playlist').slice(0, 200),
+      channelTitle: (meta.channelTitle ?? '').slice(0, 120),
+      items: rawItems.map((item, idx) => {
+        const vid = item.contentDetails!.videoId!
+        return {
+          youtubeVideoId: vid,
+          position: (item.snippet?.position ?? idx) + 1,
+          title: (item.snippet?.title ?? `Video ${idx + 1}`).slice(0, 240),
+          durationSec: durationMap.get(vid) ?? 0,
+          thumbnailUrl: item.snippet?.thumbnails?.medium?.url ?? item.snippet?.thumbnails?.default?.url ?? '',
+        }
+      }),
+    }
+
+    const persistedId = await maybePersistPlaylist(rawRoomId, playlist)
+    return NextResponse.json({ source: 'live', persistedId, playlist })
   } catch {
     return NextResponse.json({ error: 'Unexpected error while contacting YouTube API.' }, { status: 500 })
   }

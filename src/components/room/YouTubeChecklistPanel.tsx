@@ -7,6 +7,7 @@ import { formatDuration } from '@/lib/types'
 import type { StudyMember, StudyPlaylist } from '@/lib/types'
 
 interface Props {
+  roomId?: string
   playlists: StudyPlaylist[]
   members: StudyMember[]
   currentUserId: string
@@ -17,6 +18,7 @@ interface Props {
 }
 
 export function YouTubeChecklistPanel({
+  roomId,
   playlists,
   members,
   currentUserId,
@@ -45,7 +47,7 @@ export function YouTubeChecklistPanel({
       const res = await fetch('/api/playlists/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ urlOrId: urlInput.trim() }),
+        body: JSON.stringify({ urlOrId: urlInput.trim(), roomId }),
       })
       const data = await res.json()
       if (!res.ok) {
@@ -53,7 +55,7 @@ export function YouTubeChecklistPanel({
         return
       }
       const newPlaylist: StudyPlaylist = {
-        id: `pl-${Date.now()}`,
+        id: data.persistedId ?? `pl-${Date.now()}`,
         youtubePlaylistId: data.playlist.youtubePlaylistId,
         title: data.playlist.title,
         channelTitle: data.playlist.channelTitle,

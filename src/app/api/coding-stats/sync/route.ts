@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { isSameOriginRequest } from '@/lib/security/csrf'
 import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit'
 import { codingSyncSchema } from '@/lib/security/validation'
+import { createServerSupabaseClient, isSupabaseServerConfigured } from '@/lib/supabase/server'
+import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin'
 
 interface CachedStats {
   data: {
@@ -20,7 +22,42 @@ interface CachedStats {
 }
 
 const statsCache = new Map<string, CachedStats>()
-const CACHE_TTL_MS = 10 * 60 * 1000 // 10 min cache to respect upstream rate limits
+const CACHE_TTL_MS = 10 * 60 * 1000
+
+async function maybePersistStats(stats: CachedStats['data']) {
+  if (!isSupabaseServerConfigured() || !isSupabaseAdminConfigured()) return
+  try {
+    const supabase = await createServerSupabaseClient()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    if (!user) return
+
+    const admin = createAdminSupabaseClient()
+    await admin.from('external_profiles').upsert(
+      {
+        user_id: user.id,
+        platform: stats.platform,
+        handle: stats.handle,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,platform' }
+    )
+    await admin.from('coding_stats_snapshots').insert({
+      user_id: user.id,
+      platform: stats.platform,
+      total_solved: stats.totalSolved,
+      easy_solved: stats.easySolved,
+      medium_solved: stats.mediumSolved,
+      hard_solved: stats.hardSolved,
+      rating: stats.rating,
+      streak_days: stats.streakDays,
+      fetched_at: stats.fetchedAt,
+    })
+  } catch {
+    // Non-fatal persistence failure — stats still return cleanly
+  }
+}
 
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) {
@@ -60,7 +97,6 @@ export async function POST(request: Request) {
 
   try {
     if (platform === 'codeforces') {
-      // Official Codeforces Public API (fixed allowlisted host — SSRF-safe)
       const infoUrl = new URL('https://codeforces.com/api/user.info')
       infoUrl.searchParams.set('handles', handle)
       const infoRes = await fetch(infoUrl.toString(), { cache: 'no-store' })
@@ -68,15 +104,13 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Codeforces user not found or API unavailable.' }, { status: 404 })
       }
       const infoJson = (await infoRes.json()) as {
-        status?: string
-        result?: Array<{ handle: string; rating?: number; maxRating?: number }>
+        result?: Array<{ handle: string; rating?: number }>
       }
       const user = infoJson.result?.[0]
       if (!user) {
         return NextResponse.json({ error: 'Codeforces handle not found.' }, { status: 404 })
       }
 
-      // Also count unique accepted problems (capped to last 500 submissions)
       const statusUrl = new URL('https://codeforces.com/api/user.status')
       statusUrl.searchParams.set('handle', handle)
       statusUrl.searchParams.set('from', '1')
@@ -122,35 +156,25 @@ export async function POST(request: Request) {
         source: 'live' as const,
       }
       statsCache.set(cacheKey, { data: payload, expiresAt: Date.now() + CACHE_TTL_MS })
+      await maybePersistStats(payload)
       return NextResponse.json({ stats: payload })
     }
 
-    // LeetCode public GraphQL endpoint (fixed allowlisted host; best-effort cached adapter)
     const query = `
       query getUserProfile($username: String!) {
         matchedUser(username: $username) {
           username
           submitStats: submitStatsGlobal {
-            acSubmissionNum {
-              difficulty
-              count
-            }
+            acSubmissionNum { difficulty count }
           }
-          userCalendar {
-            streak
-          }
+          userCalendar { streak }
         }
-        userContestRanking(username: $username) {
-          rating
-        }
+        userContestRanking(username: $username) { rating }
       }
     `
     const lcRes = await fetch('https://leetcode.com/graphql', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Referer: 'https://leetcode.com',
-      },
+      headers: { 'Content-Type': 'application/json', Referer: 'https://leetcode.com' },
       body: JSON.stringify({ query, variables: { username: handle } }),
       cache: 'no-store',
     })
@@ -195,6 +219,7 @@ export async function POST(request: Request) {
       source: 'live' as const,
     }
     statsCache.set(cacheKey, { data: payload, expiresAt: Date.now() + CACHE_TTL_MS })
+    await maybePersistStats(payload)
     return NextResponse.json({ stats: payload })
   } catch {
     return NextResponse.json(

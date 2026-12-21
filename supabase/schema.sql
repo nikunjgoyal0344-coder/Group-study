@@ -350,5 +350,33 @@ create policy "audit_select_admin" on public.audit_logs
 create policy "audit_insert_self" on public.audit_logs
   for insert with check (actor_id = auth.uid());
 
+-- =====================================================================
+-- Explicit Least-Privilege Grants (for "Grant API access" left unchecked)
+-- Zero privileges granted to anon; authenticated gets only what RLS allows.
+-- =====================================================================
+revoke all on all tables in schema public from anon;
+revoke execute on function public.is_room_member(uuid), public.is_room_admin(uuid) from public, anon;
+
+grant usage on schema public to authenticated;
+grant execute on function public.is_room_member(uuid), public.is_room_admin(uuid) to authenticated;
+
+grant select, insert, update on public.profiles to authenticated;
+grant select, insert, update, delete on public.rooms to authenticated;
+grant select, delete on public.room_members to authenticated;
+grant select, insert on public.messages to authenticated;
+grant select, insert on public.goals to authenticated;
+grant select, insert, update, delete on public.goal_progress to authenticated;
+grant select, insert on public.playlists to authenticated;
+grant select on public.playlist_items to authenticated;
+grant select, insert, update, delete on public.video_progress to authenticated;
+grant select, insert, update, delete on public.external_profiles to authenticated;
+grant select on public.coding_stats_snapshots to authenticated;
+grant select, insert, update, delete on public.focus_sessions to authenticated;
+grant select, insert, update, delete on public.whiteboards to authenticated;
+grant select on public.ai_usage_logs to authenticated;
+grant select on public.streaks to authenticated;
+grant select on public.badges to authenticated;
+grant select, insert on public.audit_logs to authenticated;
+
 -- Realtime publication (enable for live chat, focus sessions, checklists, whiteboards)
 -- alter publication supabase_realtime add table public.messages, public.focus_sessions, public.video_progress, public.whiteboards;

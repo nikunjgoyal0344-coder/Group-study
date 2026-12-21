@@ -3,7 +3,7 @@
 Free, private, non-commercial study group platform for college friends built with **Next.js (App Router, TypeScript)**, **Tailwind CSS v4**, **Motion**, **Recharts**, and **Supabase** (PostgreSQL).
 
 ## Features
-- **No Sign-In Required:** Friends create or join rooms using only a display name and the host's shareable **invite link** (`/?invite=<CODE>`) or **8-letter room code** — backed by an `HttpOnly` HMAC-SHA256 signed session cookie on the server.
+- **No Sign-In Required (Optional Account):** Friends create or join rooms using only a display name and the host's shareable **invite link** (`/?invite=<CODE>`) or **8-letter room code** — backed by an `HttpOnly` HMAC-SHA256 signed session cookie on the server. Anyone who wants to keep rooms and progress across devices can optionally click **Sign In** in the navbar to create an account (salted `scrypt` password hashing in `user_accounts`, preserving all existing guest rooms/progress).
 - **Forged Workbench Hero (`src/components/ui/study-forge-hero.tsx`):** Obsidian slate & Electric Sky Blue (`#38BDF8`) theme with WebGL2 window-light beam, forging wordmark splash, cutting-mat tool deck, rolling headlines, and direct **Create Room** / **Join Room** actions.
 - **Zero Sample Data:** Rooms, checklists, goals, chat, coding stats, and streaks start completely blank and populate strictly from real friends joining and studying together.
 - **YouTube Playlist → Shared Checklist:** Paste any playlist URL or ID to generate an interactive video checklist with personal progress bars and peer avatars. Re-importing updates the list while preserving existing progress.

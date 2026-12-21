@@ -106,7 +106,11 @@ export async function POST(request: Request) {
     })
 
     const response = NextResponse.json({
-      guest: { id: guest.userId, displayName: guest.displayName },
+      guest: {
+        id: guest.userId,
+        displayName: guest.displayName,
+        isSignedIn: Boolean(guest.isSignedIn),
+      },
       room: { id: room.id, name: room.name },
     })
     setGuestSessionCookie(response, guest)

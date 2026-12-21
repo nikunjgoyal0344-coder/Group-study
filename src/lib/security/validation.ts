@@ -151,6 +151,20 @@ export const focusUpdateSchema = z.object({
   startedAt: z.string().datetime().nullable(),
 })
 
+export const authSignupSchema = z.object({
+  displayName: displayNameSchema,
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(254),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters')
+    .max(128, 'Password is too long'),
+})
+
+export const authLoginSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(254),
+  password: z.string().min(1, 'Enter your password').max(128),
+})
+
 export const chatMessageSchema = z.object({
   roomId: z.string().trim().min(1).max(64),
   content: z

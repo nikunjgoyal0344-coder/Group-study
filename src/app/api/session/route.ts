@@ -10,6 +10,10 @@ export async function GET() {
     return NextResponse.json({ guest: null })
   }
   return NextResponse.json({
-    guest: { id: guest.userId, displayName: guest.displayName },
+    guest: {
+      id: guest.userId,
+      displayName: guest.displayName,
+      isSignedIn: Boolean(guest.isSignedIn),
+    },
   })
 }

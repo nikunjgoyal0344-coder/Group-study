@@ -209,6 +209,15 @@ create table if not exists public.audit_logs (
   created_at timestamptz not null default now()
 );
 
+-- 13. Optional Accounts (lets guests keep progress & rooms across devices; server-only)
+create table if not exists public.user_accounts (
+  user_id uuid primary key references public.profiles (id) on delete cascade,
+  email text not null unique check (char_length(email) between 5 and 254),
+  password_hash text not null,
+  created_at timestamptz not null default now()
+);
+alter table public.user_accounts enable row level security;
+
 -- =====================================================================
 -- Enable Row Level Security (Deny by Default) on ALL Tables
 -- =====================================================================

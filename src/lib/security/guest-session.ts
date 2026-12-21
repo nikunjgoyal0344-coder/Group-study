@@ -19,6 +19,7 @@ export interface GuestSession {
   userId: string
   displayName: string
   exp: number
+  isSignedIn?: boolean
 }
 
 function getSigningKey(): Buffer | null {
@@ -76,6 +77,7 @@ export function verifyGuestToken(token: string | undefined): GuestSession | null
       userId: parsed.userId,
       displayName: parsed.displayName,
       exp: parsed.exp,
+      isSignedIn: parsed.isSignedIn === true,
     }
   } catch {
     return null
@@ -111,4 +113,14 @@ export function setGuestSessionCookie(response: NextResponse, session: GuestSess
     maxAge: SESSION_TTL_SEC,
   })
   return true
+}
+
+export function clearGuestSessionCookie(response: NextResponse): void {
+  response.cookies.set(GUEST_COOKIE_NAME, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: 0,
+  })
 }

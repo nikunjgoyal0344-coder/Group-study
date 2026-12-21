@@ -149,6 +149,9 @@ export default function HomePage() {
   const [searchFilter, setSearchFilter] = useState('')
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showJoinModal, setShowJoinModal] = useState(false)
+  const [showAuthModal, setShowAuthModal] = useState(false)
+  const [accountLabel, setAccountLabel] = useState<string | null>(null)
+  const [accountSignedIn, setAccountSignedIn] = useState(false)
   const [focusActive, setFocusActive] = useState(false)
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null)
 
@@ -179,11 +182,14 @@ export default function HomePage() {
         presets={PRESETS}
         defaultPreset="all"
         focusActive={focusActive}
+        accountLabel={accountLabel}
+        accountSignedIn={accountSignedIn}
         onCreateRoom={(mods) => {
           setSelectedModules(mods)
           setShowCreateModal(true)
         }}
         onOpenJoinModal={() => setShowJoinModal(true)}
+        onOpenAuthModal={() => setShowAuthModal(true)}
         onSearchQuery={setSearchFilter}
       />
 
@@ -192,11 +198,18 @@ export default function HomePage() {
         searchFilter={searchFilter}
         showCreateModal={showCreateModal}
         showJoinModal={showJoinModal}
+        showAuthModal={showAuthModal}
         pendingInviteCode={pendingInviteCode}
         onCloseCreateModal={() => setShowCreateModal(false)}
         onCloseJoinModal={() => setShowJoinModal(false)}
+        onCloseAuthModal={() => setShowAuthModal(false)}
         onOpenCreateModal={() => setShowCreateModal(true)}
         onOpenJoinModal={() => setShowJoinModal(true)}
+        onOpenAuthModal={() => setShowAuthModal(true)}
+        onAccountChange={(label, signedIn) => {
+          setAccountLabel(label)
+          setAccountSignedIn(signedIn)
+        }}
         onClearPendingInvite={() => setPendingInviteCode(null)}
         onFocusStateChange={setFocusActive}
       />

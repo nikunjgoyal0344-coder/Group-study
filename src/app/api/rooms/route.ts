@@ -67,7 +67,11 @@ export async function GET() {
 
     return NextResponse.json({
       rooms,
-      guest: { id: guest.userId, displayName: guest.displayName },
+      guest: {
+        id: guest.userId,
+        displayName: guest.displayName,
+        isSignedIn: Boolean(guest.isSignedIn),
+      },
     })
   } catch {
     return NextResponse.json({ error: 'Unable to fetch rooms.' }, { status: 500 })
@@ -194,7 +198,11 @@ export async function POST(request: Request) {
     ])
 
     const response = NextResponse.json({
-      guest: { id: guest.userId, displayName: guest.displayName },
+      guest: {
+        id: guest.userId,
+        displayName: guest.displayName,
+        isSignedIn: Boolean(guest.isSignedIn),
+      },
       room: {
         id: roomRow.id,
         name: roomRow.name,

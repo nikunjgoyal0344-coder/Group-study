@@ -29,6 +29,8 @@ import type {
 } from '@/lib/types'
 import { ScrollReveal } from '@/components/ui/scroll-effects'
 import { CreateRoomModal } from './CreateRoomModal'
+import { OptionalAuthModal } from './OptionalAuthModal'
+import type { AccountGuest } from './OptionalAuthModal'
 import { YouTubeChecklistPanel } from './YouTubeChecklistPanel'
 import { ComparisonPanel } from './ComparisonPanel'
 import { ChatAndGoalsPanel } from './ChatAndGoalsPanel'
@@ -37,11 +39,6 @@ import type { FocusSessionState } from './PomodoroAndBuddyPanel'
 import { WhiteboardPanel } from './WhiteboardPanel'
 
 export type WorkspaceTab = 'checklist' | 'compare' | 'chat' | 'focus' | 'whiteboard'
-
-interface GuestInfo {
-  id: string
-  displayName: string
-}
 
 interface RoomListItem {
   id: string
@@ -65,11 +62,15 @@ interface Props {
   searchFilter: string
   showCreateModal: boolean
   showJoinModal: boolean
+  showAuthModal: boolean
   pendingInviteCode: string | null
   onCloseCreateModal: () => void
   onCloseJoinModal: () => void
+  onCloseAuthModal: () => void
   onOpenCreateModal: () => void
   onOpenJoinModal: () => void
+  onOpenAuthModal: () => void
+  onAccountChange: (label: string | null, signedIn: boolean) => void
   onClearPendingInvite: () => void
   onFocusStateChange: (running: boolean) => void
 }
@@ -79,15 +80,19 @@ export function StudyWorkspace({
   searchFilter,
   showCreateModal,
   showJoinModal,
+  showAuthModal,
   pendingInviteCode,
   onCloseCreateModal,
   onCloseJoinModal,
+  onCloseAuthModal,
   onOpenCreateModal,
   onOpenJoinModal,
+  onOpenAuthModal,
+  onAccountChange,
   onClearPendingInvite,
   onFocusStateChange,
 }: Props) {
-  const [guest, setGuest] = useState<GuestInfo | null>(null)
+  const [guest, setGuest] = useState<AccountGuest | null>(null)
   const [room, setRoom] = useState<StudyRoomData | null>(null)
   const [roomList, setRoomList] = useState<RoomListItem[]>([])
   const [tab, setTab] = useState<WorkspaceTab>('checklist')
@@ -126,6 +131,7 @@ export function StudyWorkspace({
       if (data.guest) {
         setGuest(data.guest)
         setJoinName((cur) => cur || data.guest.displayName)
+        onAccountChange(data.guest.displayName, Boolean(data.guest.isSignedIn))
       }
       const list = (data.rooms ?? []) as RoomListItem[]
       setRoomList(list)
@@ -137,7 +143,7 @@ export function StudyWorkspace({
         setRoom(null)
       }
     },
-    [loadRoomSnapshot]
+    [loadRoomSnapshot, onAccountChange]
   )
 
   const joinByCode = useCallback(
@@ -172,6 +178,7 @@ export function StudyWorkspace({
         if (data.guest) {
           setGuest(data.guest)
           setJoinName(data.guest.displayName)
+          onAccountChange(data.guest.displayName, Boolean(data.guest.isSignedIn))
         }
         setJoinMsg({ kind: 'ok', text: `Joined "${data.room.name}"!` })
         setJoinInput('')
@@ -186,7 +193,7 @@ export function StudyWorkspace({
         setJoinLoading(false)
       }
     },
-    [guest, joinName, loadMyRooms, onClearPendingInvite]
+    [guest, joinName, loadMyRooms, onClearPendingInvite, onAccountChange]
   )
 
   // Initial session + rooms bootstrap
@@ -198,13 +205,14 @@ export function StudyWorkspace({
           if (d?.guest) {
             setGuest(d.guest)
             setJoinName(d.guest.displayName)
+            onAccountChange(d.guest.displayName, Boolean(d.guest.isSignedIn))
           }
         })
         .catch(() => {})
       void loadMyRooms()
     })
     return () => cancelAnimationFrame(raf)
-  }, [loadMyRooms])
+  }, [loadMyRooms, onAccountChange])
 
   // Prefill Join modal when friend clicked host's ?invite=CODE link; auto-join if already named
   useEffect(() => {
@@ -521,6 +529,16 @@ export function StudyWorkspace({
                 </div>
               </div>
 
+              {!guest?.isSignedIn && (
+                <button
+                  type="button"
+                  onClick={onOpenAuthModal}
+                  className="sf-focus inline-flex cursor-pointer items-center gap-1.5 rounded-[12px] border border-white/15 px-3.5 py-2.5 text-xs font-semibold text-[#F4F6FB] hover:bg-white/10"
+                >
+                  Save progress
+                </button>
+              )}
+
               {(me?.role === 'owner' || me?.role === 'admin' || latestInviteCode) && (
                 <button
                   type="button"
@@ -682,8 +700,31 @@ export function StudyWorkspace({
         onRoomCreated={(roomId, code, createdGuest) => {
           setGuest(createdGuest)
           setJoinName(createdGuest.displayName)
+          onAccountChange(createdGuest.displayName, Boolean(guest?.isSignedIn))
           setLatestInviteCode(code)
           void loadMyRooms(roomId)
+        }}
+      />
+
+      <OptionalAuthModal
+        key={showAuthModal ? `${guest?.id ?? 'anon'}-${guest?.isSignedIn ? 'in' : 'out'}` : 'closed'}
+        open={showAuthModal}
+        guest={guest}
+        onClose={onCloseAuthModal}
+        onAuthenticated={(authed) => {
+          setGuest(authed)
+          setJoinName(authed.displayName)
+          onAccountChange(authed.displayName, true)
+          void loadMyRooms()
+        }}
+        onSignedOut={() => {
+          setGuest(null)
+          setRoom(null)
+          setRoomList([])
+          setStrokes([])
+          setFocusSession(DEFAULT_FOCUS)
+          setLatestInviteCode(null)
+          onAccountChange(null, false)
         }}
       />
 

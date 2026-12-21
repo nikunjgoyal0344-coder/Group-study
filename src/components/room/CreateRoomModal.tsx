@@ -20,20 +20,23 @@ const MODULE_LABELS: Record<ModuleId, string> = {
 interface Props {
   open: boolean
   initialModules: ModuleId[]
-  userEmail: string | null
+  defaultDisplayName?: string
   onClose: () => void
-  onRequireAuth: () => void
-  onRoomCreated: (roomId: string, inviteCode: string) => void
+  onRoomCreated: (
+    roomId: string,
+    inviteCode: string,
+    guest: { id: string; displayName: string }
+  ) => void
 }
 
 export function CreateRoomModal({
   open,
   initialModules,
-  userEmail,
+  defaultDisplayName = '',
   onClose,
-  onRequireAuth,
   onRoomCreated,
 }: Props) {
+  const [displayName, setDisplayName] = useState(defaultDisplayName)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [modules, setModules] = useState<ModuleId[]>(
@@ -48,6 +51,7 @@ export function CreateRoomModal({
     inviteCode: string
   } | null>(null)
   const [copiedLink, setCopiedLink] = useState(false)
+  const [copiedCode, setCopiedCode] = useState(false)
 
   if (!open) return null
 
@@ -59,9 +63,8 @@ export function CreateRoomModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!userEmail) {
-      onClose()
-      onRequireAuth()
+    if (displayName.trim().length < 2) {
+      setError('Enter your name (at least 2 characters).')
       return
     }
     if (modules.length === 0) {
@@ -75,6 +78,7 @@ export function CreateRoomModal({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          displayName: displayName.trim(),
           name: name.trim(),
           description: description.trim(),
           enabledModules: modules,
@@ -91,7 +95,7 @@ export function CreateRoomModal({
         name: data.room.name,
         inviteCode: data.room.inviteCode,
       })
-      onRoomCreated(data.room.id, data.room.inviteCode)
+      onRoomCreated(data.room.id, data.room.inviteCode, data.guest)
     } catch {
       setError('Could not create room right now. Please try again.')
     } finally {
@@ -104,12 +108,17 @@ export function CreateRoomModal({
       ? `${window.location.origin}/?invite=${created.inviteCode}`
       : ''
 
-  const copyLink = async () => {
-    if (!inviteLink) return
+  const copyText = async (text: string, kind: 'link' | 'code') => {
+    if (!text) return
     try {
-      await navigator.clipboard.writeText(inviteLink)
-      setCopiedLink(true)
-      window.setTimeout(() => setCopiedLink(false), 1800)
+      await navigator.clipboard.writeText(text)
+      if (kind === 'link') {
+        setCopiedLink(true)
+        window.setTimeout(() => setCopiedLink(false), 1800)
+      } else {
+        setCopiedCode(true)
+        window.setTimeout(() => setCopiedCode(false), 1800)
+      }
     } catch {
       // Ignore clipboard failures
     }
@@ -149,25 +158,42 @@ export function CreateRoomModal({
         {created ? (
           <div className="space-y-4">
             <p className="text-sm text-[#9AA4B2]">
-              <strong className="text-[#F4F6FB]">{created.name}</strong> is created. Share this invite link with your friends so they can click and join right away:
+              <strong className="text-[#F4F6FB]">{created.name}</strong> is ready. Share the link or room code with your friends — no sign-in needed.
             </p>
-            <div className="flex items-center gap-2 rounded-[12px] border border-[#38BDF8]/35 bg-[#0F1115] p-3">
-              <Link2 className="size-4 shrink-0 text-[#38BDF8]" />
-              <span className="min-w-0 flex-1 truncate font-mono text-xs text-[#F4F6FB]">
-                {inviteLink}
-              </span>
-              <button
-                type="button"
-                onClick={copyLink}
-                className="sf-focus inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#38BDF8] px-3 py-1.5 text-xs font-bold text-[#08121F]"
-              >
-                {copiedLink ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                {copiedLink ? 'Copied' : 'Copy link'}
-              </button>
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-2 rounded-[12px] border border-[#38BDF8]/35 bg-[#0F1115] p-3">
+                <Link2 className="size-4 shrink-0 text-[#38BDF8]" />
+                <span className="min-w-0 flex-1 truncate font-mono text-xs text-[#F4F6FB]">
+                  {inviteLink}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void copyText(inviteLink, 'link')}
+                  className="sf-focus inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#38BDF8] px-3 py-1.5 text-xs font-bold text-[#08121F]"
+                >
+                  {copiedLink ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                  {copiedLink ? 'Copied' : 'Copy link'}
+                </button>
+              </div>
+              <div className="flex items-center justify-between rounded-[12px] border border-white/12 bg-[#0F1115] px-3.5 py-2.5">
+                <div>
+                  <span className="block font-mono text-[10px] tracking-wider text-[#9AA4B2] uppercase">
+                    Room Code
+                  </span>
+                  <span className="font-mono text-lg font-bold tracking-[0.18em] text-[#38BDF8]">
+                    {created.inviteCode}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void copyText(created.inviteCode, 'code')}
+                  className="sf-focus inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 px-3 py-1.5 text-xs font-semibold text-[#F4F6FB] hover:bg-white/10"
+                >
+                  {copiedCode ? <Check className="size-3.5 text-[#38BDF8]" /> : <Copy className="size-3.5" />}
+                  {copiedCode ? 'Copied' : 'Copy code'}
+                </button>
+              </div>
             </div>
-            <p className="font-mono text-xs text-[#9AA4B2]">
-              Or share room code: <strong className="text-[#38BDF8]">{created.inviteCode}</strong>
-            </p>
             <button
               type="button"
               onClick={resetAndClose}
@@ -178,11 +204,22 @@ export function CreateRoomModal({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
-            {!userEmail && (
-              <p className="rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-3 py-2 text-xs text-[#BAE6FD]">
-                You&apos;ll be asked to sign in first so this room is saved to your account.
-              </p>
-            )}
+            <div>
+              <label className="mb-1.5 block font-mono text-[10.5px] tracking-wider text-[#9AA4B2] uppercase">
+                Your Name
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={50}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="e.g. Nikunj"
+                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#0F1115] px-3.5 py-2.5 text-sm text-[#F4F6FB]"
+              />
+            </div>
+
             <div>
               <label className="mb-1.5 block font-mono text-[10.5px] tracking-wider text-[#9AA4B2] uppercase">
                 Room Name
@@ -209,7 +246,7 @@ export function CreateRoomModal({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="What are you studying together?"
-                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#0F1115] px-3.5 py-2 text-sm text-[#F4F6FB]"
+                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#0F1115] px-3.5 py-2.5 text-sm text-[#F4F6FB]"
               />
             </div>
 
@@ -240,7 +277,7 @@ export function CreateRoomModal({
 
             <div>
               <label className="mb-1.5 block font-mono text-[10.5px] tracking-wider text-[#9AA4B2] uppercase">
-                Invite Link Expiry
+                Room Code Expiry
               </label>
               <select
                 value={expiryHours}
@@ -261,11 +298,11 @@ export function CreateRoomModal({
 
             <button
               type="submit"
-              disabled={loading || name.trim().length < 2}
+              disabled={loading || name.trim().length < 2 || displayName.trim().length < 2}
               className="sf-focus inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-[12px] bg-[#38BDF8] py-2.5 text-sm font-bold text-[#08121F] hover:bg-[#0EA5E9] disabled:opacity-45"
             >
               {loading ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-              Create room &amp; get invite link
+              Create room &amp; get code
             </button>
           </form>
         )}

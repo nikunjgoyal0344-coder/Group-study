@@ -148,19 +148,17 @@ export default function HomePage() {
   const [searchFilter, setSearchFilter] = useState('')
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showJoinModal, setShowJoinModal] = useState(false)
-  const [showAuthModal, setShowAuthModal] = useState(false)
   const [focusActive, setFocusActive] = useState(false)
-  const [userLabel, setUserLabel] = useState<string | null>(null)
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null)
 
-  // Read ?invite=CODE from host's shared link, then clean URL bar
+  // Read ?invite=CODE from host's shared link, prefill Join modal, and clean URL bar
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
       const params = new URLSearchParams(window.location.search)
       const raw = params.get('invite')?.trim().toUpperCase()
       if (raw && /^[A-Z2-9]{6,12}$/.test(raw)) {
         setPendingInviteCode(raw)
-        setShowAuthModal(true)
+        setShowJoinModal(true)
         params.delete('invite')
         const qs = params.toString()
         window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`)
@@ -179,13 +177,11 @@ export default function HomePage() {
         presets={PRESETS}
         defaultPreset="all"
         focusActive={focusActive}
-        userLabel={userLabel}
         onCreateRoom={(mods) => {
           setSelectedModules(mods)
           setShowCreateModal(true)
         }}
         onOpenJoinModal={() => setShowJoinModal(true)}
-        onOpenAuthModal={() => setShowAuthModal(true)}
         onSearchQuery={setSearchFilter}
       />
 
@@ -194,17 +190,12 @@ export default function HomePage() {
         searchFilter={searchFilter}
         showCreateModal={showCreateModal}
         showJoinModal={showJoinModal}
-        showAuthModal={showAuthModal}
         pendingInviteCode={pendingInviteCode}
         onCloseCreateModal={() => setShowCreateModal(false)}
         onCloseJoinModal={() => setShowJoinModal(false)}
-        onCloseAuthModal={() => setShowAuthModal(false)}
         onOpenCreateModal={() => setShowCreateModal(true)}
         onOpenJoinModal={() => setShowJoinModal(true)}
-        onOpenAuthModal={() => setShowAuthModal(true)}
-        onSetPendingInvite={(code) => setPendingInviteCode(code)}
         onClearPendingInvite={() => setPendingInviteCode(null)}
-        onUserLabelChange={setUserLabel}
         onFocusStateChange={setFocusActive}
       />
 

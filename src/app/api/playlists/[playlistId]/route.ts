@@ -1,8 +1,6 @@
 import { NextResponse } from 'next/server'
 import { isSameOriginRequest } from '@/lib/security/csrf'
-import { createServerSupabaseClient, isSupabaseServerConfigured } from '@/lib/supabase/server'
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+import { requireGuest, UUID_RE } from '@/lib/security/room-auth'
 
 export async function DELETE(
   request: Request,
@@ -15,29 +13,41 @@ export async function DELETE(
   if (!UUID_RE.test(playlistId)) {
     return NextResponse.json({ error: 'Invalid playlist ID.' }, { status: 400 })
   }
-  if (!isSupabaseServerConfigured()) {
-    return NextResponse.json({ error: 'Service not configured.' }, { status: 503 })
-  }
+
+  const g = await requireGuest()
+  if (!g.ok) return g.response
 
   try {
-    const supabase = await createServerSupabaseClient()
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser()
-    if (authErr || !user) {
-      return NextResponse.json({ error: 'Authentication required.' }, { status: 401 })
+    const { data: playlist } = await g.admin
+      .from('playlists')
+      .select('id, room_id, added_by')
+      .eq('id', playlistId)
+      .maybeSingle()
+
+    if (!playlist) {
+      return NextResponse.json({ error: 'Playlist not found.' }, { status: 404 })
     }
 
-    // RLS enforces added_by = auth.uid() OR room admin; return row id so silent 0-row deletes surface as 403
-    const { data, error } = await supabase
-      .from('playlists')
-      .delete()
-      .eq('id', playlistId)
-      .select('id')
+    const { data: membership } = await g.admin
+      .from('room_members')
+      .select('role')
+      .eq('room_id', playlist.room_id)
+      .eq('user_id', g.guest.userId)
       .maybeSingle()
-    if (error || !data) {
+
+    const isAllowed =
+      membership &&
+      (playlist.added_by === g.guest.userId ||
+        membership.role === 'owner' ||
+        membership.role === 'admin')
+
+    if (!isAllowed) {
       return NextResponse.json({ error: 'Not allowed to remove this playlist.' }, { status: 403 })
+    }
+
+    const { error } = await g.admin.from('playlists').delete().eq('id', playlistId)
+    if (error) {
+      return NextResponse.json({ error: 'Could not delete playlist.' }, { status: 500 })
     }
     return NextResponse.json({ deleted: true })
   } catch {

@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server'
 import { isSameOriginRequest } from '@/lib/security/csrf'
 import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit'
+import { requireGuest } from '@/lib/security/room-auth'
 import { aiPromptSchema } from '@/lib/security/validation'
-import { createServerSupabaseClient, isSupabaseServerConfigured } from '@/lib/supabase/server'
-import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin'
 
 const DAILY_USER_QUOTA = 25
 
@@ -23,8 +22,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 })
   }
 
-  const ip = getClientIp(request)
-  const rl = await checkRateLimit(`ai-buddy:${ip}`, 20, 3600)
+  const rl = await checkRateLimit(`ai-buddy:${getClientIp(request)}`, 20, 3600)
   if (!rl.allowed) {
     return NextResponse.json(
       { error: 'Hourly limit reached. Please try again later.' },
@@ -32,9 +30,8 @@ export async function POST(request: Request) {
     )
   }
 
-  if (!isSupabaseServerConfigured() || !isSupabaseAdminConfigured()) {
-    return NextResponse.json({ error: 'Service not configured yet.' }, { status: 503 })
-  }
+  const g = await requireGuest()
+  if (!g.ok) return g.response
 
   const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey) {
@@ -60,21 +57,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    const supabase = await createServerSupabaseClient()
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser()
-    if (authErr || !user) {
-      return NextResponse.json({ error: 'Please sign in to use Study Buddy.' }, { status: 401 })
-    }
-
     const today = new Date().toISOString().slice(0, 10)
-    const admin = createAdminSupabaseClient()
-    const { data: existing } = await admin
+    const { data: existing } = await g.admin
       .from('ai_usage_logs')
       .select('request_count')
-      .eq('user_id', user.id)
+      .eq('user_id', g.guest.userId)
       .eq('usage_date', today)
       .maybeSingle()
 
@@ -120,8 +107,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'AI returned an empty response.' }, { status: 502 })
     }
 
-    await admin.from('ai_usage_logs').upsert(
-      { user_id: user.id, usage_date: today, request_count: count },
+    await g.admin.from('ai_usage_logs').upsert(
+      { user_id: g.guest.userId, usage_date: today, request_count: count },
       { onConflict: 'user_id,usage_date' }
     )
 

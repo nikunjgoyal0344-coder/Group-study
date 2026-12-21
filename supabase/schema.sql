@@ -5,15 +5,17 @@
 
 create extension if not exists "pgcrypto";
 
--- 1. Profiles (never exposes raw email to other room members)
+-- 1. Profiles (account-free guest profiles; accessed only via server API routes)
 create table if not exists public.profiles (
-  id uuid primary key references auth.users (id) on delete cascade,
+  id uuid primary key default gen_random_uuid(),
   display_name text not null check (char_length(display_name) between 2 and 50),
   avatar_color text not null default '#38BDF8' check (avatar_color ~ '^#[0-9a-fA-F]{6}$'),
   timezone text not null default 'Asia/Kolkata',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- Idempotently detach legacy auth.users FK so account-free guest IDs work on existing DBs
+alter table public.profiles drop constraint if exists profiles_id_fkey;
 
 -- 2. Study Rooms
 create table if not exists public.rooms (
@@ -420,75 +422,12 @@ create policy "audit_insert_self" on public.audit_logs
   );
 
 -- =====================================================================
--- Explicit Least-Privilege Grants (for "Grant API access" left unchecked)
--- Zero privileges granted to anon; authenticated gets only what RLS allows.
+-- Server-Only Access (Deny ALL direct browser access from anon & authenticated)
+-- Every request is authorized in Next.js API routes via signed HttpOnly session cookie.
 -- =====================================================================
-revoke all on all tables in schema public from anon;
-revoke execute on function public.is_room_member(uuid), public.is_room_admin(uuid) from public, anon;
+revoke all on all tables in schema public from public, anon, authenticated;
+revoke execute on function public.is_room_member(uuid), public.is_room_admin(uuid) from public, anon, authenticated;
 
-grant usage on schema public to authenticated;
-grant execute on function public.is_room_member(uuid), public.is_room_admin(uuid) to authenticated;
-
-grant select, insert, update on public.profiles to authenticated;
-grant select, insert, update, delete on public.rooms to authenticated;
-grant select, delete on public.room_members to authenticated;
-grant select, insert on public.messages to authenticated;
-grant select, insert, delete on public.goals to authenticated;
-grant select, insert, update, delete on public.goal_progress to authenticated;
-grant select, insert, delete on public.playlists to authenticated;
-grant select on public.playlist_items to authenticated;
-grant select, insert, update, delete on public.video_progress to authenticated;
-grant select, insert, update, delete on public.external_profiles to authenticated;
-grant select on public.coding_stats_snapshots to authenticated;
-grant select, insert, update, delete on public.focus_sessions to authenticated;
-grant select, insert, update, delete on public.whiteboards to authenticated;
-grant select on public.ai_usage_logs to authenticated;
-grant select on public.streaks to authenticated;
-grant select on public.badges to authenticated;
-grant select, insert on public.audit_logs to authenticated;
-
--- Auto-create profile row on Supabase Auth sign-up (never copies email into public schema)
-create or replace function public.handle_new_user()
-returns trigger
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  raw_name text;
-  safe_name text;
-begin
-  raw_name := coalesce(
-    new.raw_user_meta_data ->> 'display_name',
-    new.raw_user_meta_data ->> 'full_name',
-    split_part(coalesce(new.email, 'student'), '@', 1)
-  );
-  safe_name := left(regexp_replace(trim(raw_name), '[^a-zA-Z0-9 _.-]', '', 'g'), 50);
-  if char_length(safe_name) < 2 then
-    safe_name := 'Student';
-  end if;
-  insert into public.profiles (id, display_name)
-  values (new.id, safe_name)
-  on conflict (id) do nothing;
-  return new;
-end;
-$$;
-
+-- Remove legacy auth.users signup trigger if migrating from an earlier schema
 drop trigger if exists on_auth_user_created on auth.users;
-create trigger on_auth_user_created
-  after insert on auth.users
-  for each row execute function public.handle_new_user();
-
--- Idempotently enable Supabase Realtime for live chat, focus timer, checklists, and whiteboard
-do $$
-declare
-  t text;
-begin
-  foreach t in array array['messages', 'focus_sessions', 'video_progress', 'goal_progress', 'whiteboards'] loop
-    begin
-      execute format('alter publication supabase_realtime add table public.%I', t);
-    exception
-      when duplicate_object then null;
-    end;
-  end loop;
-end $$;
+drop function if exists public.handle_new_user();

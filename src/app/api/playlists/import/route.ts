@@ -1,32 +1,24 @@
 import { NextResponse } from 'next/server'
 import { isSameOriginRequest } from '@/lib/security/csrf'
 import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit'
+import { requireRoomMember } from '@/lib/security/room-auth'
 import {
   parseIsoDurationToSeconds,
   parseYouTubePlaylistId,
   playlistImportSchema,
 } from '@/lib/security/validation'
-import { createServerSupabaseClient, isSupabaseServerConfigured } from '@/lib/supabase/server'
-import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin'
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) {
     return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 })
   }
 
-  const ip = getClientIp(request)
-  const rl = await checkRateLimit(`yt-import:${ip}`, 10, 60)
+  const rl = await checkRateLimit(`yt-import:${getClientIp(request)}`, 10, 60)
   if (!rl.allowed) {
     return NextResponse.json(
       { error: 'Too many playlist imports. Please wait a minute.' },
       { status: 429 }
     )
-  }
-
-  if (!isSupabaseServerConfigured() || !isSupabaseAdminConfigured()) {
-    return NextResponse.json({ error: 'Service not configured yet.' }, { status: 503 })
   }
 
   let body: unknown
@@ -37,13 +29,15 @@ export async function POST(request: Request) {
   }
 
   const roomId =
-    body && typeof body === 'object' && 'roomId' in body && typeof (body as { roomId?: unknown }).roomId === 'string'
+    body &&
+    typeof body === 'object' &&
+    'roomId' in body &&
+    typeof (body as { roomId?: unknown }).roomId === 'string'
       ? (body as { roomId: string }).roomId
       : ''
 
-  if (!UUID_RE.test(roomId)) {
-    return NextResponse.json({ error: 'A valid room is required to import playlists.' }, { status: 400 })
-  }
+  const auth = await requireRoomMember(roomId)
+  if (!auth.ok) return auth.response
 
   const parsed = playlistImportSchema.safeParse(body)
   if (!parsed.success) {
@@ -70,25 +64,6 @@ export async function POST(request: Request) {
   }
 
   try {
-    const supabase = await createServerSupabaseClient()
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser()
-    if (authErr || !user) {
-      return NextResponse.json({ error: 'Please sign in first.' }, { status: 401 })
-    }
-
-    const { data: membership } = await supabase
-      .from('room_members')
-      .select('user_id')
-      .eq('room_id', roomId)
-      .eq('user_id', user.id)
-      .maybeSingle()
-    if (!membership) {
-      return NextResponse.json({ error: 'Room access denied.' }, { status: 403 })
-    }
-
     const metaUrl = new URL('https://www.googleapis.com/youtube/v3/playlists')
     metaUrl.searchParams.set('part', 'snippet')
     metaUrl.searchParams.set('id', playlistId)
@@ -169,8 +144,7 @@ export async function POST(request: Request) {
       }
     })
 
-    const admin = createAdminSupabaseClient()
-    const { data: plRow, error: plErr } = await admin
+    const { data: plRow, error: plErr } = await auth.admin
       .from('playlists')
       .upsert(
         {
@@ -178,7 +152,7 @@ export async function POST(request: Request) {
           youtube_playlist_id: playlistId,
           title: (meta.title ?? 'Untitled Playlist').slice(0, 200),
           channel_title: (meta.channelTitle ?? '').slice(0, 120),
-          added_by: user.id,
+          added_by: auth.guest.userId,
         },
         { onConflict: 'room_id,youtube_playlist_id' }
       )
@@ -189,9 +163,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Could not save playlist.' }, { status: 500 })
     }
 
-    // Upsert playlist items by (playlist_id, youtube_video_id) so existing member progress is preserved
     if (items.length > 0) {
-      const { error: itemsErr } = await admin.from('playlist_items').upsert(
+      const { error: itemsErr } = await auth.admin.from('playlist_items').upsert(
         items.map((item) => ({
           playlist_id: plRow.id,
           youtube_video_id: item.youtubeVideoId,
@@ -206,7 +179,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Could not save playlist videos.' }, { status: 500 })
       }
       const keepIds = new Set(items.map((item) => item.youtubeVideoId))
-      const { data: existingItems } = await admin
+      const { data: existingItems } = await auth.admin
         .from('playlist_items')
         .select('id, youtube_video_id')
         .eq('playlist_id', plRow.id)
@@ -214,15 +187,15 @@ export async function POST(request: Request) {
         .filter((row) => !keepIds.has(row.youtube_video_id))
         .map((row) => row.id)
       if (staleIds.length > 0) {
-        await admin.from('playlist_items').delete().in('id', staleIds)
+        await auth.admin.from('playlist_items').delete().in('id', staleIds)
       }
     } else {
-      await admin.from('playlist_items').delete().eq('playlist_id', plRow.id)
+      await auth.admin.from('playlist_items').delete().eq('playlist_id', plRow.id)
     }
 
-    await admin.from('messages').insert({
+    await auth.admin.from('messages').insert({
       room_id: roomId,
-      user_id: user.id,
+      user_id: auth.guest.userId,
       kind: 'milestone',
       content: `added playlist "${plRow.title}" (${items.length} videos).`,
     })

@@ -51,7 +51,6 @@ import {
   Sparkles,
   Target,
   Timer,
-  User,
   Users,
   X,
 } from 'lucide-react'
@@ -143,10 +142,8 @@ export interface StudyForgeProps {
   theme?: Partial<StudyForgeTheme>
   splashEnabled?: boolean
   focusActive?: boolean
-  userLabel?: string | null
   onCreateRoom?: (selectedModules: ModuleId[]) => void
   onOpenJoinModal?: () => void
-  onOpenAuthModal?: () => void
   onSearchQuery?: (query: string) => void
   reducedMotion?: boolean
   className?: string
@@ -195,10 +192,8 @@ interface ContextValue {
   defaultPreset: string
   splashEnabled: boolean
   focusActive: boolean
-  userLabel: string | null
   onCreateRoom?: (selectedModules: ModuleId[]) => void
   onOpenJoinModal?: () => void
-  onOpenAuthModal?: () => void
   onSearchQuery?: (query: string) => void
   reducedProp: boolean | undefined
 }
@@ -838,10 +833,8 @@ const Navbar = () => {
     categories,
     categoryOrder,
     focusActive,
-    userLabel,
     onCreateRoom,
     onOpenJoinModal,
-    onOpenAuthModal,
     onSearchQuery,
     modules,
   } = useStudyForge()
@@ -1054,15 +1047,6 @@ const Navbar = () => {
 
           <button
             type="button"
-            onClick={onOpenAuthModal}
-            className="sf-focus hidden cursor-pointer items-center gap-1.5 rounded-[10px] border border-white/15 px-3 py-1.5 text-[12.5px] font-semibold text-[var(--fg-ink)] transition-colors hover:bg-white/[0.08] md:inline-flex"
-          >
-            <User className="size-3.5 text-[var(--fg-accent)]" />
-            <span className="max-w-[90px] truncate">{userLabel || 'Sign In'}</span>
-          </button>
-
-          <button
-            type="button"
             aria-expanded={menuOpen}
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             onClick={() => setMenuOpen((v) => !v)}
@@ -1102,17 +1086,7 @@ const Navbar = () => {
                 }}
                 className="rounded-lg px-3 py-2 text-left text-sm font-medium text-[#F4F6FB] hover:bg-white/5"
               >
-                Join with Invite Link or Code
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false)
-                  onOpenAuthModal?.()
-                }}
-                className="rounded-lg px-3 py-2 text-left text-sm font-medium text-[#38BDF8] hover:bg-white/5"
-              >
-                {userLabel || 'Sign In / Create Account'}
+                Join with Room Code or Link
               </button>
               <a
                 href="#workspace"
@@ -1712,10 +1686,8 @@ export function StudyForgeHero({
   theme,
   splashEnabled = true,
   focusActive = false,
-  userLabel = null,
   onCreateRoom,
   onOpenJoinModal,
-  onOpenAuthModal,
   onSearchQuery,
   reducedMotion,
   className,
@@ -1756,10 +1728,8 @@ export function StudyForgeHero({
     defaultPreset: defaultPreset ?? presets[0]?.id ?? 'all',
     splashEnabled,
     focusActive,
-    userLabel,
     onCreateRoom,
     onOpenJoinModal,
-    onOpenAuthModal,
     onSearchQuery,
     reducedProp: reducedMotion,
   }

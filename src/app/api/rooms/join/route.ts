@@ -2,8 +2,14 @@ import { NextResponse } from 'next/server'
 import { isSameOriginRequest } from '@/lib/security/csrf'
 import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit'
 import { sha256Hex } from '@/lib/security/crypto'
+import {
+  getGuestSession,
+  isGuestSessionConfigured,
+  newGuestSession,
+  pickAvatarColor,
+  setGuestSessionCookie,
+} from '@/lib/security/guest-session'
 import { roomJoinSchema } from '@/lib/security/validation'
-import { createServerSupabaseClient, isSupabaseServerConfigured } from '@/lib/supabase/server'
 import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin'
 
 export async function POST(request: Request) {
@@ -11,8 +17,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 })
   }
 
-  const ip = getClientIp(request)
-  const rl = await checkRateLimit(`room-join:${ip}`, 5, 60)
+  const rl = await checkRateLimit(`room-join:${getClientIp(request)}`, 10, 60)
   if (!rl.allowed) {
     return NextResponse.json(
       { error: 'Too many join attempts. Please wait a minute.' },
@@ -20,8 +25,8 @@ export async function POST(request: Request) {
     )
   }
 
-  if (!isSupabaseServerConfigured() || !isSupabaseAdminConfigured()) {
-    return NextResponse.json({ error: 'Service not configured yet.' }, { status: 503 })
+  if (!isSupabaseAdminConfigured() || !isGuestSessionConfigured()) {
+    return NextResponse.json({ error: 'Service is temporarily unavailable.' }, { status: 503 })
   }
 
   let body: unknown
@@ -34,19 +39,19 @@ export async function POST(request: Request) {
   const parsed = roomJoinSchema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? 'Invalid invite code.' },
+      { error: parsed.error.issues[0]?.message ?? 'Invalid room code.' },
       { status: 400 }
     )
   }
 
   try {
-    const supabase = await createServerSupabaseClient()
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser()
-    if (authErr || !user) {
-      return NextResponse.json({ error: 'Please sign in to join a room.' }, { status: 401 })
+    const existingGuest = await getGuestSession()
+    const chosenName = parsed.data.displayName ?? existingGuest?.displayName
+    if (!chosenName || chosenName.trim().length < 2) {
+      return NextResponse.json(
+        { error: 'Please enter your name (at least 2 characters).' },
+        { status: 400 }
+      )
     }
 
     const admin = createAdminSupabaseClient()
@@ -59,41 +64,53 @@ export async function POST(request: Request) {
       .maybeSingle()
 
     if (roomErr || !room) {
-      return NextResponse.json({ error: 'Invite code not found.' }, { status: 404 })
+      return NextResponse.json({ error: 'Room code not found.' }, { status: 404 })
     }
 
     if (new Date(room.invite_expires_at).getTime() < Date.now()) {
-      return NextResponse.json({ error: 'This invite code has expired.' }, { status: 410 })
+      return NextResponse.json({ error: 'This room code has expired.' }, { status: 410 })
     }
 
-    await admin.from('profiles').upsert(
+    const guest = existingGuest
+      ? { ...existingGuest, displayName: chosenName.trim().slice(0, 50) }
+      : newGuestSession(chosenName)
+
+    const { error: profErr } = await admin.from('profiles').upsert(
       {
-        id: user.id,
-        display_name:
-          (typeof user.user_metadata?.display_name === 'string' &&
-            user.user_metadata.display_name.slice(0, 50)) ||
-          user.email?.split('@')[0]?.slice(0, 50) ||
-          'Student',
+        id: guest.userId,
+        display_name: guest.displayName,
+        avatar_color: pickAvatarColor(guest.userId),
       },
       { onConflict: 'id' }
     )
+    if (profErr) {
+      return NextResponse.json({ error: 'Could not save your profile.' }, { status: 500 })
+    }
 
     // ignoreDuplicates keeps an existing owner/admin from being downgraded to member
-    await admin
+    const { error: memErr } = await admin
       .from('room_members')
       .upsert(
-        { room_id: room.id, user_id: user.id, role: 'member' },
+        { room_id: room.id, user_id: guest.userId, role: 'member' },
         { onConflict: 'room_id,user_id', ignoreDuplicates: true }
       )
+    if (memErr) {
+      return NextResponse.json({ error: 'Could not join room.' }, { status: 500 })
+    }
 
     await admin.from('audit_logs').insert({
       room_id: room.id,
-      actor_id: user.id,
+      actor_id: guest.userId,
       action: 'ROOM_JOINED',
       details: 'Joined room using invite code',
     })
 
-    return NextResponse.json({ room: { id: room.id, name: room.name } })
+    const response = NextResponse.json({
+      guest: { id: guest.userId, displayName: guest.displayName },
+      room: { id: room.id, name: room.name },
+    })
+    setGuestSessionCookie(response, guest)
+    return response
   } catch {
     return NextResponse.json({ error: 'Unable to join room right now.' }, { status: 500 })
   }

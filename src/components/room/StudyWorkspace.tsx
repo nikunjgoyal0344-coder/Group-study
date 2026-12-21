@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import confetti from 'canvas-confetti'
 import {
   Award,
@@ -10,6 +10,7 @@ import {
   Flame,
   Link2,
   ListChecks,
+  Loader2,
   MessageSquare,
   PenTool,
   Plus,
@@ -19,8 +20,6 @@ import {
   X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { createClient, isSupabaseConfigured } from '@/lib/supabase/client'
-import { whiteboardSceneSchema } from '@/lib/security/validation'
 import type {
   CodingStats,
   ModuleId,
@@ -28,7 +27,6 @@ import type {
   StudyRoomData,
   WhiteboardStroke,
 } from '@/lib/types'
-import { AuthModal } from './AuthModal'
 import { CreateRoomModal } from './CreateRoomModal'
 import { YouTubeChecklistPanel } from './YouTubeChecklistPanel'
 import { ComparisonPanel } from './ComparisonPanel'
@@ -38,6 +36,11 @@ import type { FocusSessionState } from './PomodoroAndBuddyPanel'
 import { WhiteboardPanel } from './WhiteboardPanel'
 
 export type WorkspaceTab = 'checklist' | 'compare' | 'chat' | 'focus' | 'whiteboard'
+
+interface GuestInfo {
+  id: string
+  displayName: string
+}
 
 interface RoomListItem {
   id: string
@@ -54,22 +57,19 @@ const DEFAULT_FOCUS: FocusSessionState = {
   startedAt: null,
 }
 
+const POLL_INTERVAL_MS = 4000
+
 interface Props {
   initialModules: ModuleId[]
   searchFilter: string
   showCreateModal: boolean
   showJoinModal: boolean
-  showAuthModal: boolean
   pendingInviteCode: string | null
   onCloseCreateModal: () => void
   onCloseJoinModal: () => void
-  onCloseAuthModal: () => void
   onOpenCreateModal: () => void
   onOpenJoinModal: () => void
-  onOpenAuthModal: () => void
-  onSetPendingInvite: (code: string) => void
   onClearPendingInvite: () => void
-  onUserLabelChange: (label: string | null) => void
   onFocusStateChange: (running: boolean) => void
 }
 
@@ -78,87 +78,59 @@ export function StudyWorkspace({
   searchFilter,
   showCreateModal,
   showJoinModal,
-  showAuthModal,
   pendingInviteCode,
   onCloseCreateModal,
   onCloseJoinModal,
-  onCloseAuthModal,
   onOpenCreateModal,
   onOpenJoinModal,
-  onOpenAuthModal,
-  onSetPendingInvite,
   onClearPendingInvite,
-  onUserLabelChange,
   onFocusStateChange,
 }: Props) {
+  const [guest, setGuest] = useState<GuestInfo | null>(null)
   const [room, setRoom] = useState<StudyRoomData | null>(null)
   const [roomList, setRoomList] = useState<RoomListItem[]>([])
   const [tab, setTab] = useState<WorkspaceTab>('checklist')
-  const [userEmail, setUserEmail] = useState<string | null>(null)
   const [latestInviteCode, setLatestInviteCode] = useState<string | null>(null)
-  const [copiedLink, setCopiedLink] = useState(false)
+  const [copiedKind, setCopiedKind] = useState<'link' | 'code' | null>(null)
+  const [joinName, setJoinName] = useState('')
   const [joinInput, setJoinInput] = useState('')
+  const [joinLoading, setJoinLoading] = useState(false)
   const [joinMsg, setJoinMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
   const [focusSession, setFocusSession] = useState<FocusSessionState>(DEFAULT_FOCUS)
   const [strokes, setStrokes] = useState<WhiteboardStroke[]>([])
   const [onlineFocusingIds, setOnlineFocusingIds] = useState<string[]>([])
-  const [isFocusingLocal, setIsFocusingLocal] = useState(false)
+  const lastLocalWriteRef = useRef(0)
+  const autoJoinedCodeRef = useRef<string | null>(null)
 
   const me = room?.members.find((m) => m.id === room.currentUserId)
 
-  const loadRoomExtras = useCallback(async (roomId: string) => {
-    if (!isSupabaseConfigured()) return
-    const supabase = createClient()
-    const [focusRes, wbRes] = await Promise.all([
-      supabase
-        .from('focus_sessions')
-        .select('mode, duration_sec, remaining_sec, status, started_at')
-        .eq('room_id', roomId)
-        .maybeSingle(),
-      supabase
-        .from('whiteboards')
-        .select('scene_json')
-        .eq('room_id', roomId)
-        .maybeSingle(),
-    ])
-    if (focusRes.data) {
-      setFocusSession({
-        mode: focusRes.data.mode as FocusSessionState['mode'],
-        durationSec: focusRes.data.duration_sec,
-        remainingSec: focusRes.data.remaining_sec,
-        status: focusRes.data.status as FocusSessionState['status'],
-        startedAt: focusRes.data.started_at,
-      })
-    }
-    if (wbRes.data?.scene_json) {
-      const parsed = whiteboardSceneSchema.safeParse(wbRes.data.scene_json)
-      if (parsed.success) setStrokes(parsed.data.strokes)
+  const loadRoomSnapshot = useCallback(async (roomId: string, isPoll = false) => {
+    if (isPoll && Date.now() - lastLocalWriteRef.current < 1500) return
+    const res = await fetch(`/api/rooms/${roomId}`, { cache: 'no-store' })
+    if (!res.ok) return
+    const data = await res.json()
+    if (data.room) {
+      setRoom(data.room)
+      if (data.focusSession) setFocusSession(data.focusSession)
+      if (Array.isArray(data.strokes)) setStrokes(data.strokes)
+      if (Array.isArray(data.focusingIds)) setOnlineFocusingIds(data.focusingIds)
     }
   }, [])
-
-  const loadRoomSnapshot = useCallback(
-    async (roomId: string) => {
-      const res = await fetch(`/api/rooms/${roomId}`, { cache: 'no-store' })
-      if (!res.ok) return
-      const data = await res.json()
-      if (data.room) {
-        setRoom(data.room)
-        await loadRoomExtras(roomId)
-      }
-    },
-    [loadRoomExtras]
-  )
 
   const loadMyRooms = useCallback(
     async (preferRoomId?: string) => {
       const res = await fetch('/api/rooms', { cache: 'no-store' })
       if (!res.ok) return
       const data = await res.json()
+      if (data.guest) {
+        setGuest(data.guest)
+        setJoinName((cur) => cur || data.guest.displayName)
+      }
       const list = (data.rooms ?? []) as RoomListItem[]
       setRoomList(list)
       if (list.length > 0) {
         const targetId =
-          (preferRoomId && list.some((r) => r.id === preferRoomId) ? preferRoomId : list[0].id)
+          preferRoomId && list.some((r) => r.id === preferRoomId) ? preferRoomId : list[0].id
         await loadRoomSnapshot(targetId)
       } else {
         setRoom(null)
@@ -168,127 +140,96 @@ export function StudyWorkspace({
   )
 
   const joinByCode = useCallback(
-    async (rawCode: string) => {
-      const clean = rawCode.trim().toUpperCase()
+    async (rawCode: string, displayNameOverride?: string) => {
+      const m = rawCode.match(/invite=([A-Z2-9]{6,12})/i)
+      const clean = (m ? m[1] : rawCode).trim().toUpperCase()
       if (!/^[A-Z2-9]{6,12}$/.test(clean)) {
-        setJoinMsg({ kind: 'err', text: 'Enter a valid invite code or link.' })
+        setJoinMsg({ kind: 'err', text: 'Enter a valid room code or invite link.' })
         return false
       }
-      const res = await fetch('/api/rooms/join', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ inviteCode: clean }),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        setJoinMsg({ kind: 'err', text: data.error ?? 'Could not join room.' })
+      const chosenName = (displayNameOverride ?? joinName).trim()
+      if (!guest && chosenName.length < 2) {
+        setJoinMsg({ kind: 'err', text: 'Enter your name (at least 2 characters).' })
         return false
       }
-      setJoinMsg({ kind: 'ok', text: `Joined "${data.room.name}"!` })
-      setJoinInput('')
-      await loadMyRooms(data.room.id)
-      document.getElementById('workspace')?.scrollIntoView({ behavior: 'smooth' })
-      return true
+      setJoinLoading(true)
+      setJoinMsg(null)
+      try {
+        const res = await fetch('/api/rooms/join', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            inviteCode: clean,
+            ...(chosenName.length >= 2 ? { displayName: chosenName } : {}),
+          }),
+        })
+        const data = await res.json()
+        if (!res.ok) {
+          setJoinMsg({ kind: 'err', text: data.error ?? 'Could not join room.' })
+          return false
+        }
+        if (data.guest) {
+          setGuest(data.guest)
+          setJoinName(data.guest.displayName)
+        }
+        setJoinMsg({ kind: 'ok', text: `Joined "${data.room.name}"!` })
+        setJoinInput('')
+        onClearPendingInvite()
+        await loadMyRooms(data.room.id)
+        document.getElementById('workspace')?.scrollIntoView({ behavior: 'smooth' })
+        return true
+      } catch {
+        setJoinMsg({ kind: 'err', text: 'Could not join room right now. Please try again.' })
+        return false
+      } finally {
+        setJoinLoading(false)
+      }
     },
-    [loadMyRooms]
+    [guest, joinName, loadMyRooms, onClearPendingInvite]
   )
 
-  // Auth listener
+  // Initial session + rooms bootstrap
   useEffect(() => {
-    if (!isSupabaseConfigured()) return
-    const supabase = createClient()
-    supabase.auth.getUser().then(({ data }) => {
-      const email = data.user?.email ?? null
-      setUserEmail(email)
-      onUserLabelChange(email ? email.split('@')[0] : null)
-      if (email) void loadMyRooms()
+    const raf = requestAnimationFrame(() => {
+      void fetch('/api/session', { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.guest) {
+            setGuest(d.guest)
+            setJoinName(d.guest.displayName)
+          }
+        })
+        .catch(() => {})
+      void loadMyRooms()
     })
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      const email = session?.user?.email ?? null
-      setUserEmail(email)
-      onUserLabelChange(email ? email.split('@')[0] : null)
-      if (email) {
-        void loadMyRooms()
-      } else {
-        setRoom(null)
-        setRoomList([])
-        setStrokes([])
-        setFocusSession(DEFAULT_FOCUS)
+    return () => cancelAnimationFrame(raf)
+  }, [loadMyRooms])
+
+  // Prefill Join modal when friend clicked host's ?invite=CODE link; auto-join if already named
+  useEffect(() => {
+    if (!pendingInviteCode) return
+    const raf = requestAnimationFrame(() => {
+      setJoinInput(pendingInviteCode)
+      if (guest && autoJoinedCodeRef.current !== pendingInviteCode) {
+        autoJoinedCodeRef.current = pendingInviteCode
+        void joinByCode(pendingInviteCode, guest.displayName).then((ok) => {
+          if (ok) onCloseJoinModal()
+          else onOpenJoinModal()
+        })
       }
     })
-    return () => subscription.unsubscribe()
-  }, [loadMyRooms, onUserLabelChange])
+    return () => cancelAnimationFrame(raf)
+  }, [pendingInviteCode, guest, joinByCode, onCloseJoinModal, onOpenJoinModal])
 
-  // Auto-join when friend clicked host's invite link and is signed in
+  // Lightweight visibility-aware polling keeps chat, checklists, goals, timer & board synced
   useEffect(() => {
-    if (!pendingInviteCode || !userEmail) return
-    let active = true
-    const raf = requestAnimationFrame(() => {
-      onCloseAuthModal()
-      void joinByCode(pendingInviteCode).then((ok) => {
-        if (!active) return
-        onClearPendingInvite()
-        if (!ok) onOpenJoinModal()
-      })
-    })
-    return () => {
-      active = false
-      cancelAnimationFrame(raf)
-    }
-  }, [pendingInviteCode, userEmail, joinByCode, onClearPendingInvite, onCloseAuthModal, onOpenJoinModal])
-
-  // Live Realtime updates + Presence for focusing status
-  useEffect(() => {
-    if (!room?.id || !userEmail || !isSupabaseConfigured()) return
-    const supabase = createClient()
-    const channel = supabase
-      .channel(`room:${room.id}`, {
-        config: { presence: { key: room.currentUserId } },
-      })
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'messages', filter: `room_id=eq.${room.id}` },
-        () => void loadRoomSnapshot(room.id)
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'video_progress' },
-        () => void loadRoomSnapshot(room.id)
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'goal_progress' },
-        () => void loadRoomSnapshot(room.id)
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'focus_sessions', filter: `room_id=eq.${room.id}` },
-        () => void loadRoomExtras(room.id)
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'whiteboards', filter: `room_id=eq.${room.id}` },
-        () => void loadRoomExtras(room.id)
-      )
-      .on('presence', { event: 'sync' }, () => {
-        const state = channel.presenceState<{ focusing?: boolean }>()
-        const ids = Object.entries(state)
-          .filter(([, metas]) => metas.some((meta) => meta.focusing))
-          .map(([key]) => key)
-        setOnlineFocusingIds(ids)
-      })
-      .subscribe(async (status) => {
-        if (status === 'SUBSCRIBED') {
-          await channel.track({ focusing: isFocusingLocal })
-        }
-      })
-
-    return () => {
-      void supabase.removeChannel(channel)
-    }
-  }, [room?.id, room?.currentUserId, userEmail, isFocusingLocal, loadRoomSnapshot, loadRoomExtras])
+    if (!room?.id) return
+    const id = window.setInterval(() => {
+      if (document.hidden) return
+      void loadRoomSnapshot(room.id, true)
+    }, POLL_INTERVAL_MS)
+    return () => window.clearInterval(id)
+  }, [room?.id, loadRoomSnapshot])
 
   const fireCelebrate = () => {
     try {
@@ -305,9 +246,10 @@ export function StudyWorkspace({
 
   const handleToggleVideo = useCallback(
     (playlistId: string, itemId: string) => {
-      if (!room || !isSupabaseConfigured()) return
+      if (!room) return
+      lastLocalWriteRef.current = Date.now()
       let nextCompleted = false
-      let milestoneText: string | null = null
+      let hitMilestone = false
       setRoom((prev) => {
         if (!prev) return prev
         const playlists = prev.playlists.map((pl) => {
@@ -318,7 +260,7 @@ export function StudyWorkspace({
               if (item.id !== itemId) return item
               const has = item.completedBy.includes(prev.currentUserId)
               nextCompleted = !has
-              if (!has) milestoneText = `completed "${item.title}"!`
+              if (!has) hitMilestone = true
               return {
                 ...item,
                 completedBy: has
@@ -328,61 +270,48 @@ export function StudyWorkspace({
             }),
           }
         })
-        if (milestoneText) fireCelebrate()
         return { ...prev, playlists }
       })
+      if (hitMilestone) fireCelebrate()
 
-      const supabase = createClient()
-      void supabase.from('video_progress').upsert(
-        {
-          playlist_item_id: itemId,
-          user_id: room.currentUserId,
-          completed: nextCompleted,
-          completed_at: nextCompleted ? new Date().toISOString() : null,
-        },
-        { onConflict: 'playlist_item_id,user_id' }
-      )
-      if (milestoneText) {
-        void supabase.from('messages').insert({
-          room_id: room.id,
-          user_id: room.currentUserId,
-          kind: 'milestone',
-          content: milestoneText,
-        })
-      }
+      void fetch(`/api/rooms/${room.id}/videos/toggle`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playlistItemId: itemId, completed: nextCompleted }),
+      }).then(() => void loadRoomSnapshot(room.id))
     },
-    [room]
+    [room, loadRoomSnapshot]
   )
 
   const handleRemovePlaylist = async (playlistId: string) => {
+    if (!room) return
     const res = await fetch(`/api/playlists/${playlistId}`, { method: 'DELETE' })
-    if (res.ok && room) void loadRoomSnapshot(room.id)
+    if (res.ok) void loadRoomSnapshot(room.id)
   }
 
   const handleSendMessage = (content: string) => {
-    if (!room || !isSupabaseConfigured()) return
+    if (!room) return
     const clean = content.trim().slice(0, 1000)
     if (!clean) return
-    const supabase = createClient()
-    void supabase.from('messages').insert({
-      room_id: room.id,
-      user_id: room.currentUserId,
-      kind: 'chat',
-      content: clean,
-    })
+    lastLocalWriteRef.current = Date.now()
+    void fetch(`/api/rooms/${room.id}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: clean }),
+    }).then(() => void loadRoomSnapshot(room.id))
   }
 
   const handleUpdateGoal = (goalId: string, delta: number) => {
-    if (!room || !isSupabaseConfigured()) return
-    let nextVal = 0
-    let hitTitle: string | null = null
+    if (!room) return
+    lastLocalWriteRef.current = Date.now()
+    let hit = false
     setRoom((prev) => {
       if (!prev) return prev
       const goals = prev.goals.map((g) => {
         if (g.id !== goalId) return g
         const cur = g.progressByUser[prev.currentUserId] ?? 0
-        nextVal = Math.max(0, Math.min(g.targetCount, cur + delta))
-        if (cur < g.targetCount && nextVal === g.targetCount) hitTitle = g.title
+        const nextVal = Math.max(0, Math.min(g.targetCount, cur + delta))
+        if (cur < g.targetCount && nextVal === g.targetCount) hit = true
         return {
           ...g,
           progressByUser: { ...g.progressByUser, [prev.currentUserId]: nextVal },
@@ -390,36 +319,22 @@ export function StudyWorkspace({
       })
       return { ...prev, goals }
     })
-    if (hitTitle) fireCelebrate()
-    const supabase = createClient()
-    void supabase.from('goal_progress').upsert(
-      { goal_id: goalId, user_id: room.currentUserId, current_count: nextVal },
-      { onConflict: 'goal_id,user_id' }
-    )
-    if (hitTitle) {
-      void supabase.from('messages').insert({
-        room_id: room.id,
-        user_id: room.currentUserId,
-        kind: 'milestone',
-        content: `completed the goal "${hitTitle}"!`,
-      })
-    }
+    if (hit) fireCelebrate()
+    void fetch(`/api/rooms/${room.id}/goals/progress`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ goalId, delta }),
+    }).then(() => void loadRoomSnapshot(room.id))
   }
 
   const handleCreateGoal = (g: Omit<SharedGoal, 'id' | 'progressByUser'>) => {
-    if (!room || !isSupabaseConfigured()) return
-    const supabase = createClient()
-    void supabase
-      .from('goals')
-      .insert({
-        room_id: room.id,
-        created_by: room.currentUserId,
-        title: g.title,
-        target_count: g.targetCount,
-        unit: g.unit,
-        due_date: g.dueDate,
-      })
-      .then(() => void loadRoomSnapshot(room.id))
+    if (!room) return
+    lastLocalWriteRef.current = Date.now()
+    void fetch(`/api/rooms/${room.id}/goals`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(g),
+    }).then(() => void loadRoomSnapshot(room.id))
   }
 
   const handleUpdateCodingStats = (memberId: string, stats: CodingStats) => {
@@ -439,65 +354,51 @@ export function StudyWorkspace({
   const handleFocusUpdate = useCallback(
     (next: FocusSessionState) => {
       setFocusSession(next)
-      if (!room || !isSupabaseConfigured()) return
-      const supabase = createClient()
-      void supabase.from('focus_sessions').upsert(
-        {
-          room_id: room.id,
-          host_id: room.currentUserId,
-          mode: next.mode,
-          duration_sec: next.durationSec,
-          remaining_sec: next.remainingSec,
-          status: next.status,
-          started_at: next.startedAt,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'room_id' }
-      )
+      if (!room) return
+      lastLocalWriteRef.current = Date.now()
+      void fetch(`/api/rooms/${room.id}/focus`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(next),
+      })
     },
     [room]
   )
 
   const handleFocusState = useCallback(
     (running: boolean) => {
-      setIsFocusingLocal(running)
       onFocusStateChange(running)
     },
     [onFocusStateChange]
   )
 
-  const handleFocusComplete = useCallback(
-    (minutes: number) => {
-      fireCelebrate()
-      if (!room || !isSupabaseConfigured()) return
-      const supabase = createClient()
-      void supabase.from('messages').insert({
-        room_id: room.id,
-        user_id: room.currentUserId,
-        kind: 'milestone',
-        content: `finished a ${minutes}-minute focus sprint!`,
+  const handleFocusComplete = useCallback(() => {
+    fireCelebrate()
+  }, [])
+
+  const handleStrokesChange = useCallback(
+    (next: WhiteboardStroke[]) => {
+      setStrokes(next)
+      if (!room) return
+      lastLocalWriteRef.current = Date.now()
+      void fetch(`/api/rooms/${room.id}/whiteboard`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ strokes: next }),
       })
     },
     [room]
   )
 
-  const handleStrokesChange = useCallback(
-    (next: WhiteboardStroke[]) => {
-      setStrokes(next)
-      if (!room || !isSupabaseConfigured()) return
-      const supabase = createClient()
-      void supabase.from('whiteboards').upsert(
-        {
-          room_id: room.id,
-          scene_json: { strokes: next },
-          updated_by: room.currentUserId,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'room_id' }
-      )
-    },
-    [room]
-  )
+  const copyShare = async (text: string, kind: 'link' | 'code') => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedKind(kind)
+      window.setTimeout(() => setCopiedKind(null), 1800)
+    } catch {
+      // Ignore clipboard failure
+    }
+  }
 
   const handleRotateInvite = async () => {
     if (!room) return
@@ -506,13 +407,7 @@ export function StudyWorkspace({
     const data = await res.json()
     setLatestInviteCode(data.inviteCode)
     const link = `${window.location.origin}/?invite=${data.inviteCode}`
-    try {
-      await navigator.clipboard.writeText(link)
-      setCopiedLink(true)
-      window.setTimeout(() => setCopiedLink(false), 1800)
-    } catch {
-      // Ignore clipboard failure
-    }
+    await copyShare(link, 'link')
   }
 
   const handleCopyInviteLink = async () => {
@@ -521,31 +416,12 @@ export function StudyWorkspace({
       return
     }
     const link = `${window.location.origin}/?invite=${latestInviteCode}`
-    try {
-      await navigator.clipboard.writeText(link)
-      setCopiedLink(true)
-      window.setTimeout(() => setCopiedLink(false), 1800)
-    } catch {
-      // Ignore clipboard failure
-    }
+    await copyShare(link, 'link')
   }
 
   const handleJoinSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const m = joinInput.match(/invite=([A-Z2-9]{6,12})/i)
-    const code = (m ? m[1] : joinInput).trim().toUpperCase()
-    if (!userEmail) {
-      if (!/^[A-Z2-9]{6,12}$/.test(code)) {
-        setJoinMsg({ kind: 'err', text: 'Enter a valid invite code or link.' })
-        return
-      }
-      onSetPendingInvite(code)
-      setJoinMsg(null)
-      onCloseJoinModal()
-      onOpenAuthModal()
-      return
-    }
-    const ok = await joinByCode(code)
+    const ok = await joinByCode(joinInput, joinName)
     if (ok) onCloseJoinModal()
   }
 
@@ -568,12 +444,10 @@ export function StudyWorkspace({
             <Users className="size-7" />
           </div>
           <h2 className="mt-5 text-2xl font-bold tracking-tight text-[#F4F6FB]">
-            {userEmail ? 'Create or join your first study room' : 'Start studying with your friends'}
+            Create or join your study room
           </h2>
           <p className="mt-2 max-w-md text-sm text-[#9AA4B2]">
-            {userEmail
-              ? 'Everything stays blank until you and your friends join a room, add playlists, and update your progress.'
-              : 'Sign in, create a private room, and share the invite link with your friends.'}
+            No account or sign-in needed. Create a room to get a shareable link and room code, or enter your friend&apos;s code to jump straight in.
           </p>
           <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
             <button
@@ -590,17 +464,8 @@ export function StudyWorkspace({
               className="sf-focus inline-flex h-11 cursor-pointer items-center gap-2 rounded-[12px] border border-white/20 px-5 text-sm font-semibold text-[#F4F6FB] hover:bg-white/10"
             >
               <Link2 className="size-4 text-[#38BDF8]" />
-              Join with Invite Link
+              Join with Room Code or Link
             </button>
-            {!userEmail && (
-              <button
-                type="button"
-                onClick={onOpenAuthModal}
-                className="sf-focus inline-flex h-11 cursor-pointer items-center rounded-[12px] border border-[#38BDF8]/40 px-5 text-sm font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/10"
-              >
-                Sign In
-              </button>
-            )}
           </div>
         </div>
       ) : (
@@ -661,16 +526,16 @@ export function StudyWorkspace({
                   title={
                     latestInviteCode
                       ? 'Copy room invite link'
-                      : 'Generate and copy a fresh invite link'
+                      : 'Generate and copy a fresh room code & link'
                   }
                   className="sf-focus inline-flex cursor-pointer items-center gap-2 rounded-[12px] bg-[#38BDF8] px-4 py-2.5 text-xs font-bold text-[#08121F] hover:bg-[#0EA5E9]"
                 >
-                  {copiedLink ? <Check className="size-3.5" /> : <Link2 className="size-3.5" />}
-                  {copiedLink
+                  {copiedKind === 'link' ? <Check className="size-3.5" /> : <Link2 className="size-3.5" />}
+                  {copiedKind === 'link'
                     ? 'Invite link copied!'
                     : latestInviteCode
                       ? 'Copy invite link'
-                      : 'New invite link'}
+                      : 'New invite code'}
                 </button>
               )}
 
@@ -678,7 +543,7 @@ export function StudyWorkspace({
                 <button
                   type="button"
                   onClick={() => void handleRotateInvite()}
-                  title="Generate a fresh invite link"
+                  title="Generate a fresh room code & invite link"
                   className="sf-focus grid size-9 cursor-pointer place-items-center rounded-[10px] border border-white/15 text-[#9AA4B2] hover:text-white"
                 >
                   <RefreshCw className="size-3.5" />
@@ -688,18 +553,33 @@ export function StudyWorkspace({
           </div>
 
           {latestInviteCode && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-4 py-2.5 text-xs text-[#BAE6FD]">
-              <span className="font-mono truncate">
-                Share link: {typeof window !== 'undefined' ? window.location.origin : ''}/?invite={latestInviteCode}
-              </span>
-              <button
-                type="button"
-                onClick={() => void handleCopyInviteLink()}
-                className="inline-flex cursor-pointer items-center gap-1 font-bold text-[#38BDF8]"
-              >
-                <Copy className="size-3.5" />
-                Copy
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-4 py-2.5 text-xs text-[#BAE6FD]">
+              <div className="flex min-w-0 flex-wrap items-center gap-3">
+                <span className="font-mono">
+                  Code: <strong className="tracking-widest text-[#38BDF8]">{latestInviteCode}</strong>
+                </span>
+                <span className="truncate font-mono text-[#BAE6FD]/85">
+                  {typeof window !== 'undefined' ? window.location.origin : ''}/?invite={latestInviteCode}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void copyShare(latestInviteCode, 'code')}
+                  className="inline-flex cursor-pointer items-center gap-1 font-bold text-[#38BDF8]"
+                >
+                  {copiedKind === 'code' ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                  {copiedKind === 'code' ? 'Copied' : 'Copy code'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyInviteLink()}
+                  className="inline-flex cursor-pointer items-center gap-1 font-bold text-[#38BDF8]"
+                >
+                  {copiedKind === 'link' ? <Check className="size-3.5" /> : <Link2 className="size-3.5" />}
+                  {copiedKind === 'link' ? 'Copied' : 'Copy link'}
+                </button>
+              </div>
             </div>
           )}
 
@@ -789,22 +669,15 @@ export function StudyWorkspace({
         </>
       )}
 
-      <AuthModal
-        open={showAuthModal}
-        userEmail={userEmail}
-        pendingInviteCode={pendingInviteCode}
-        onClose={onCloseAuthModal}
-        onAuthChange={(email) => setUserEmail(email)}
-      />
-
       <CreateRoomModal
         key={showCreateModal ? initialModules.join(',') : 'closed'}
         open={showCreateModal}
         initialModules={initialModules}
-        userEmail={userEmail}
+        defaultDisplayName={guest?.displayName ?? ''}
         onClose={onCloseCreateModal}
-        onRequireAuth={onOpenAuthModal}
-        onRoomCreated={(roomId, code) => {
+        onRoomCreated={(roomId, code, createdGuest) => {
+          setGuest(createdGuest)
+          setJoinName(createdGuest.displayName)
           setLatestInviteCode(code)
           void loadMyRooms(roomId)
         }}
@@ -832,21 +705,44 @@ export function StudyWorkspace({
               </button>
             </div>
             <p className="text-xs text-[#9AA4B2]">
-              Paste the invite link or code shared by your friend who created the room.
+              Enter your name and the room code (or paste the invite link) shared by the host. No account needed.
             </p>
             <form onSubmit={handleJoinSubmit} className="space-y-3">
-              <input
-                type="text"
-                maxLength={200}
-                value={joinInput}
-                onChange={(e) => setJoinInput(e.target.value)}
-                placeholder="Paste invite link or 8-letter code"
-                className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#0F1115] px-3.5 py-2.5 font-mono text-sm text-[#F4F6FB]"
-              />
+              <div>
+                <label className="mb-1.5 block font-mono text-[10.5px] tracking-wider text-[#9AA4B2] uppercase">
+                  Your Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={50}
+                  value={joinName}
+                  onChange={(e) => setJoinName(e.target.value)}
+                  placeholder="e.g. Rohan"
+                  className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#0F1115] px-3.5 py-2.5 text-sm text-[#F4F6FB]"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block font-mono text-[10.5px] tracking-wider text-[#9AA4B2] uppercase">
+                  Room Code or Invite Link
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={200}
+                  value={joinInput}
+                  onChange={(e) => setJoinInput(e.target.value)}
+                  placeholder="Paste invite link or 8-letter code"
+                  className="sf-focus w-full rounded-[10px] border border-white/15 bg-[#0F1115] px-3.5 py-2.5 font-mono text-sm text-[#F4F6FB]"
+                />
+              </div>
               <button
                 type="submit"
-                className="sf-focus w-full cursor-pointer rounded-[10px] bg-[#38BDF8] py-2.5 text-sm font-bold text-[#08121F] hover:bg-[#0EA5E9]"
+                disabled={joinLoading || joinName.trim().length < 2 || !joinInput.trim()}
+                className="sf-focus inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[#38BDF8] py-2.5 text-sm font-bold text-[#08121F] hover:bg-[#0EA5E9] disabled:opacity-45"
               >
+                {joinLoading && <Loader2 className="size-4 animate-spin" />}
                 Join room
               </button>
               {joinMsg && (

@@ -1,85 +1,87 @@
 import { NextResponse } from 'next/server'
-import { createServerSupabaseClient, isSupabaseServerConfigured } from '@/lib/supabase/server'
+import { requireRoomMember } from '@/lib/security/room-auth'
+import { whiteboardSceneSchema } from '@/lib/security/validation'
 import type { ModuleId, StudyMember, StudyRoomData } from '@/lib/types'
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function GET(
   _request: Request,
   context: { params: Promise<{ roomId: string }> }
 ) {
   const { roomId } = await context.params
-  if (!UUID_RE.test(roomId)) {
-    return NextResponse.json({ error: 'Invalid room ID.' }, { status: 400 })
-  }
-  if (!isSupabaseServerConfigured()) {
-    return NextResponse.json({ error: 'Service unavailable.' }, { status: 503 })
-  }
+  const auth = await requireRoomMember(roomId)
+  if (!auth.ok) return auth.response
+
+  const { admin, guest } = auth
 
   try {
-    const supabase = await createServerSupabaseClient()
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser()
-    if (authErr || !user) {
-      return NextResponse.json({ error: 'Authentication required.' }, { status: 401 })
-    }
-
-    // RLS enforces membership on every query below
-    const { data: room, error: roomErr } = await supabase
+    const { data: room, error: roomErr } = await admin
       .from('rooms')
       .select('id, name, description, enabled_modules, invite_expires_at')
       .eq('id', roomId)
       .maybeSingle()
 
     if (roomErr || !room) {
-      return NextResponse.json({ error: 'Room not found or access denied.' }, { status: 404 })
+      return NextResponse.json({ error: 'Room not found.' }, { status: 404 })
     }
 
-    const [membersRes, playlistsRes, goalsRes, messagesRes, streaksRes, badgesRes] =
-      await Promise.all([
-        supabase
-          .from('room_members')
-          .select('user_id, role, profiles(id, display_name, avatar_color)')
-          .eq('room_id', roomId),
-        supabase
-          .from('playlists')
-          .select('id, youtube_playlist_id, title, channel_title, playlist_items(id, youtube_video_id, position, title, duration_sec, thumbnail_url)')
-          .eq('room_id', roomId)
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('goals')
-          .select('id, title, target_count, unit, due_date, goal_progress(user_id, current_count)')
-          .eq('room_id', roomId)
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('messages')
-          .select('id, user_id, kind, content, created_at')
-          .eq('room_id', roomId)
-          .order('created_at', { ascending: true })
-          .limit(100),
-        supabase
-          .from('streaks')
-          .select('user_id, current_streak, longest_streak')
-          .eq('room_id', roomId),
-        supabase
-          .from('badges')
-          .select('user_id, badge_key')
-          .eq('room_id', roomId),
-      ])
+    const [
+      membersRes,
+      playlistsRes,
+      goalsRes,
+      messagesRes,
+      streaksRes,
+      badgesRes,
+      focusRes,
+      wbRes,
+    ] = await Promise.all([
+      admin
+        .from('room_members')
+        .select('user_id, role, profiles(id, display_name, avatar_color)')
+        .eq('room_id', roomId),
+      admin
+        .from('playlists')
+        .select(
+          'id, youtube_playlist_id, title, channel_title, playlist_items(id, youtube_video_id, position, title, duration_sec, thumbnail_url)'
+        )
+        .eq('room_id', roomId)
+        .order('created_at', { ascending: false }),
+      admin
+        .from('goals')
+        .select('id, title, target_count, unit, due_date, goal_progress(user_id, current_count)')
+        .eq('room_id', roomId)
+        .order('created_at', { ascending: false }),
+      admin
+        .from('messages')
+        .select('id, user_id, kind, content, created_at')
+        .eq('room_id', roomId)
+        .order('created_at', { ascending: true })
+        .limit(100),
+      admin
+        .from('streaks')
+        .select('user_id, current_streak, longest_streak')
+        .eq('room_id', roomId),
+      admin.from('badges').select('user_id, badge_key').eq('room_id', roomId),
+      admin
+        .from('focus_sessions')
+        .select('mode, duration_sec, remaining_sec, status, started_at, host_id')
+        .eq('room_id', roomId)
+        .maybeSingle(),
+      admin.from('whiteboards').select('scene_json').eq('room_id', roomId).maybeSingle(),
+    ])
 
     const memberRows = membersRes.data ?? []
     const memberIds = memberRows.map((m) => m.user_id)
 
     const [extProfilesRes, statsRes] = await Promise.all([
       memberIds.length
-        ? supabase.from('external_profiles').select('user_id, platform, handle').in('user_id', memberIds)
+        ? admin.from('external_profiles').select('user_id, platform, handle').in('user_id', memberIds)
         : Promise.resolve({ data: [] }),
       memberIds.length
-        ? supabase
+        ? admin
             .from('coding_stats_snapshots')
-            .select('user_id, platform, total_solved, easy_solved, medium_solved, hard_solved, rating, streak_days, fetched_at')
+            .select(
+              'user_id, platform, total_solved, easy_solved, medium_solved, hard_solved, rating, streak_days, fetched_at'
+            )
             .in('user_id', memberIds)
             .order('fetched_at', { ascending: false })
         : Promise.resolve({ data: [] }),
@@ -89,7 +91,7 @@ export async function GET(
       (p.playlist_items ?? []).map((i: { id: string }) => i.id)
     )
     const videoProgressRes = itemIds.length
-      ? await supabase
+      ? await admin
           .from('video_progress')
           .select('playlist_item_id, user_id, completed')
           .in('playlist_item_id', itemIds)
@@ -123,6 +125,7 @@ export async function GET(
     }
 
     const totalGoals = (goalsRes.data ?? []).length
+    const isFocusRunning = focusRes.data?.status === 'running'
     const members: StudyMember[] = memberRows.map((row) => {
       const profRaw = row.profiles as unknown as
         | { id: string; display_name: string; avatar_color: string }
@@ -130,22 +133,25 @@ export async function GET(
         | null
       const prof = Array.isArray(profRaw) ? profRaw[0] : profRaw
       const name = prof?.display_name ?? 'Student'
-      const initials = name
-        .split(/\s+/)
-        .map((w) => w[0]?.toUpperCase() ?? '')
-        .join('')
-        .slice(0, 2) || 'ST'
+      const initials =
+        name
+          .split(/\s+/)
+          .map((w) => w[0]?.toUpperCase() ?? '')
+          .join('')
+          .slice(0, 2) || 'ST'
       const streak = streakMap.get(row.user_id)
       const lcStat = latestStatsMap.get(`${row.user_id}:leetcode`)
       const cfStat = latestStatsMap.get(`${row.user_id}:codeforces`)
       const completedGoalCount = (goalsRes.data ?? []).filter((g) => {
-        const gp = (g.goal_progress ?? []).find((x: { user_id: string; current_count: number }) => x.user_id === row.user_id)
+        const gp = (g.goal_progress ?? []).find(
+          (x: { user_id: string; current_count: number }) => x.user_id === row.user_id
+        )
         return gp && gp.current_count >= g.target_count
       }).length
 
       return {
         id: row.user_id,
-        displayName: row.user_id === user.id ? `${name} (You)` : name,
+        displayName: row.user_id === guest.userId ? `${name} (You)` : name,
         initials,
         avatarColor: prof?.avatar_color ?? '#38BDF8',
         role: row.role as StudyMember['role'],
@@ -155,7 +161,7 @@ export async function GET(
         completedGoalCount,
         totalGoalCount: totalGoals,
         badges: badgeMap.get(row.user_id) ?? [],
-        isFocusing: false,
+        isFocusing: Boolean(isFocusRunning && focusRes.data?.host_id === row.user_id),
         coding: {
           leetcode: lcStat
             ? {
@@ -190,6 +196,9 @@ export async function GET(
     })
 
     const memberById = new Map(members.map((m) => [m.id, m]))
+    const wbParsed = wbRes.data?.scene_json
+      ? whiteboardSceneSchema.safeParse(wbRes.data.scene_json)
+      : null
 
     const payload: StudyRoomData = {
       id: room.id,
@@ -198,7 +207,7 @@ export async function GET(
       inviteCode: '',
       inviteExpiresAt: room.invite_expires_at,
       enabledModules: (room.enabled_modules ?? []) as ModuleId[],
-      currentUserId: user.id,
+      currentUserId: guest.userId,
       members,
       playlists: (playlistsRes.data ?? []).map((p) => ({
         id: p.id,
@@ -250,7 +259,20 @@ export async function GET(
       }),
     }
 
-    return NextResponse.json({ room: payload })
+    return NextResponse.json({
+      room: payload,
+      focusSession: focusRes.data
+        ? {
+            mode: focusRes.data.mode,
+            durationSec: focusRes.data.duration_sec,
+            remainingSec: focusRes.data.remaining_sec,
+            status: focusRes.data.status,
+            startedAt: focusRes.data.started_at,
+          }
+        : null,
+      strokes: wbParsed?.success ? wbParsed.data.strokes : [],
+      focusingIds: isFocusRunning && focusRes.data?.host_id ? [focusRes.data.host_id] : [],
+    })
   } catch {
     return NextResponse.json({ error: 'Unable to load room data.' }, { status: 500 })
   }

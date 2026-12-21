@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server'
 import { isSameOriginRequest } from '@/lib/security/csrf'
 import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit'
+import { requireGuest } from '@/lib/security/room-auth'
 import { codingSyncSchema } from '@/lib/security/validation'
-import { createServerSupabaseClient, isSupabaseServerConfigured } from '@/lib/supabase/server'
-import { createAdminSupabaseClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin'
 
 interface CachedStats {
   data: {
@@ -29,8 +28,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 })
   }
 
-  const ip = getClientIp(request)
-  const rl = await checkRateLimit(`coding-sync:${ip}`, 15, 60)
+  const rl = await checkRateLimit(`coding-sync:${getClientIp(request)}`, 15, 60)
   if (!rl.allowed) {
     return NextResponse.json(
       { error: 'Rate limit exceeded. Wait a minute before syncing again.' },
@@ -38,9 +36,8 @@ export async function POST(request: Request) {
     )
   }
 
-  if (!isSupabaseServerConfigured() || !isSupabaseAdminConfigured()) {
-    return NextResponse.json({ error: 'Service not configured yet.' }, { status: 503 })
-  }
+  const g = await requireGuest()
+  if (!g.ok) return g.response
 
   let body: unknown
   try {
@@ -58,15 +55,6 @@ export async function POST(request: Request) {
   }
 
   try {
-    const supabase = await createServerSupabaseClient()
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser()
-    if (authErr || !user) {
-      return NextResponse.json({ error: 'Please sign in to sync coding stats.' }, { status: 401 })
-    }
-
     const { platform, handle } = parsed.data
     const cacheKey = `${platform}:${handle.toLowerCase()}`
     let payload: CachedStats['data']
@@ -192,18 +180,17 @@ export async function POST(request: Request) {
       statsCache.set(cacheKey, { data: payload, expiresAt: Date.now() + CACHE_TTL_MS })
     }
 
-    const admin = createAdminSupabaseClient()
-    await admin.from('external_profiles').upsert(
+    await g.admin.from('external_profiles').upsert(
       {
-        user_id: user.id,
+        user_id: g.guest.userId,
         platform: payload.platform,
         handle: payload.handle,
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'user_id,platform' }
     )
-    await admin.from('coding_stats_snapshots').insert({
-      user_id: user.id,
+    await g.admin.from('coding_stats_snapshots').insert({
+      user_id: g.guest.userId,
       platform: payload.platform,
       total_solved: payload.totalSolved,
       easy_solved: payload.easySolved,

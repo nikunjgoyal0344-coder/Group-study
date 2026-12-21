@@ -94,7 +94,15 @@ export const codingHandleSchema = z
   .max(39, 'Handle is too long')
   .regex(/^[A-Za-z0-9_.-]+$/, 'Handle may only contain letters, numbers, _, ., and -')
 
+export const displayNameSchema = z
+  .string()
+  .trim()
+  .min(2, 'Enter a name (at least 2 characters)')
+  .max(50, 'Name must be 50 characters or fewer')
+  .refine((v) => !/[\r\n\t\0-\x1F\x7F]/.test(v), 'Name contains invalid characters')
+
 export const roomCreateSchema = z.object({
+  displayName: displayNameSchema.optional(),
   name: z.string().trim().min(2, 'Room name must be at least 2 characters').max(64),
   description: z.string().trim().max(240).optional().default(''),
   enabledModules: z.array(moduleIdSchema).min(1).max(MODULE_IDS.length),
@@ -102,11 +110,45 @@ export const roomCreateSchema = z.object({
 })
 
 export const roomJoinSchema = z.object({
+  displayName: displayNameSchema.optional(),
   inviteCode: z
     .string()
     .trim()
     .toUpperCase()
-    .regex(/^[A-Z2-9]{6,12}$/, 'Invalid invite code format'),
+    .regex(/^[A-Z2-9]{6,12}$/, 'Invalid room code format'),
+})
+
+export const roomMessageSchema = z.object({
+  content: z
+    .string()
+    .trim()
+    .min(1, 'Message cannot be empty')
+    .max(1000, 'Message exceeds 1,000 characters'),
+})
+
+export const videoToggleSchema = z.object({
+  playlistItemId: z.string().uuid('Invalid video item ID'),
+  completed: z.boolean(),
+})
+
+export const roomGoalCreateSchema = z.object({
+  title: z.string().trim().min(2, 'Goal title must be at least 2 characters').max(120),
+  targetCount: z.number().int().min(1).max(500),
+  unit: z.enum(['videos', 'problems', 'hours', 'chapters']),
+  dueDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format'),
+})
+
+export const goalProgressSchema = z.object({
+  goalId: z.string().uuid('Invalid goal ID'),
+  delta: z.number().int().min(-50).max(50),
+})
+
+export const focusUpdateSchema = z.object({
+  mode: z.enum(['focus', 'short_break', 'long_break']),
+  durationSec: z.number().int().min(60).max(7200),
+  remainingSec: z.number().int().min(0).max(7200),
+  status: z.enum(['idle', 'running', 'paused']),
+  startedAt: z.string().datetime().nullable(),
 })
 
 export const chatMessageSchema = z.object({
